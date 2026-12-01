@@ -5,6 +5,7 @@ import {
   formatCurrencyWithTrailingSymbol,
   formatMarketPrice,
 } from "@/lib/format";
+import { calculateOptimalEntryFromSL } from "./optimal-entry";
 
 const STATIC_STOP_LOSS_PERCENTAGES = {
   scalping: 1,
@@ -171,7 +172,7 @@ export function buildAnalysisResult(
   const isShort = recommendation === "Jual";
 
   if (isLong || isShort) {
-    const entryPrice = context.convertedLastClose;
+    const currentPrice = context.convertedLastClose;
     const keyLevel = isLong
       ? Math.min(...context.convertedSupport)
       : Math.max(...context.convertedResistance);
@@ -184,39 +185,44 @@ export function buildAnalysisResult(
           : context.convertedAvgUpperWick
         : 0;
     const staticRiskDistance =
-      entryPrice * (STATIC_STOP_LOSS_PERCENTAGES[request.strategy] / 100);
-    const stopLoss =
+      currentPrice * (STATIC_STOP_LOSS_PERCENTAGES[request.strategy] / 100);
+    const stopLossPrice =
       atrBuffer !== null
         ? isLong
           ? keyLevel - atrBuffer - wickBuffer
           : keyLevel + atrBuffer + wickBuffer
         : isLong
-          ? entryPrice - staticRiskDistance
-          : entryPrice + staticRiskDistance;
-    const riskDistance = Math.abs(entryPrice - stopLoss);
-    const profitDistance = riskDistance * context.riskRewardRatio;
-    const takeProfit = isLong
-      ? entryPrice + profitDistance
-      : entryPrice - profitDistance;
+          ? currentPrice - staticRiskDistance
+          : currentPrice + staticRiskDistance;
+    const optimalEntry = calculateOptimalEntryFromSL(
+      currentPrice,
+      stopLossPrice,
+      isLong ? "LONG" : "SHORT",
+      context.riskRewardRatio,
+    );
 
-    if (
-      [entryPrice, stopLoss, takeProfit, riskDistance, profitDistance].every(
-        Number.isFinite,
-      ) &&
-      entryPrice > 0 &&
-      stopLoss > 0 &&
-      takeProfit > 0 &&
-      riskDistance > 0 &&
-      (isLong
-        ? stopLoss < entryPrice && takeProfit > entryPrice
-        : takeProfit < entryPrice && stopLoss > entryPrice)
-    ) {
+    if ("status" in optimalEntry) {
+      recommendation = "Wait & See";
+      signalStatus = "rejected_invalid_risk_setup";
+      systemSummaryNotes.push(
+        "Setup transaksi dibatalkan karena level risiko yang dihitung tidak valid.",
+      );
+    } else {
+      const {
+        recommendedEntry,
+        stopLossPrice,
+        takeProfitPrice,
+        newRiskDistance,
+      } = optimalEntry;
       targetPrices = {
-        entryPrice,
-        stopLoss,
-        takeProfit,
-        stopLossPercent: (riskDistance / entryPrice) * 100,
-        takeProfitPercent: (profitDistance / entryPrice) * 100,
+        orderType: optimalEntry.orderType,
+        entryPrice: recommendedEntry,
+        stopLoss: stopLossPrice,
+        takeProfit: takeProfitPrice,
+        stopLossPercent: (newRiskDistance / recommendedEntry) * 100,
+        takeProfitPercent:
+          (Math.abs(takeProfitPrice - recommendedEntry) / recommendedEntry) *
+          100,
       };
       stopMethod = atrBuffer === null ? "static_percentage" : "atr";
       if (atrBuffer === null) {
@@ -224,12 +230,6 @@ export function buildAnalysisResult(
           "ATR belum tersedia, sehingga penggunaan level risiko darurat perlu diperhatikan.",
         );
       }
-    } else {
-      recommendation = "Wait & See";
-      signalStatus = "rejected_invalid_risk_setup";
-      systemSummaryNotes.push(
-        "Setup transaksi dibatalkan karena level risiko yang dihitung tidak valid.",
-      );
     }
   }
 

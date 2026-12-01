@@ -36,6 +36,7 @@ const storedAnalysisResultSchema = aiAnalysisResponseSchema.extend({
   stopMethod: z.enum(["atr", "static_percentage"]).optional(),
   targetPrices: z
     .object({
+      orderType: z.enum(["MARKET", "LIMIT"]).optional(),
       entryPrice: z.number(),
       takeProfit: z.number(),
       stopLoss: z.number(),

@@ -144,6 +144,7 @@ export interface AIAnalysisResponse {
   executionTimeframe?: string;
   stopMethod?: "atr" | "static_percentage";
   targetPrices?: {
+    orderType?: "MARKET" | "LIMIT";
     entryPrice: number;
     takeProfit: number;
     stopLoss: number;

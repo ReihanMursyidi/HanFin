@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Check,
   CircleHelp,
+  ListFilter,
   Loader2,
   Percent,
   Rows3,
@@ -18,6 +19,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
   AlertDialog,
   AlertDialogCancel,
   AlertDialogContent,
@@ -26,6 +36,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type {
   AIAnalysisFeedback,
   AIAnalysisHistoryEntry,
@@ -64,10 +81,43 @@ const STRATEGY_LABELS: Record<AIAnalysisHistoryEntry["strategy"], string> = {
   investing: "Investing",
 };
 
+type HistoryFilters = {
+  assetKey: string;
+  day: string;
+  month: string;
+  year: string;
+  feedback: "all" | "success" | "failure";
+};
+
+const DEFAULT_HISTORY_FILTERS: HistoryFilters = {
+  assetKey: "all",
+  day: "all",
+  month: "all",
+  year: "all",
+  feedback: "all",
+};
+
+const DAY_OPTIONS = Array.from({ length: 31 }, (_, index) => {
+  const day = index + 1;
+  return { value: String(day), label: String(day) };
+});
+
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, index) => ({
+  value: String(index + 1),
+  label: new Intl.DateTimeFormat("id-ID", {
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(2020, index, 1))),
+}));
+
 function getFeedbackPriority(feedback: AIAnalysisFeedback | null) {
   if (feedback === null) return 0;
   if (feedback === "inconclusive") return 1;
   return 2;
+}
+
+function getHistoryAssetKey(entry: AIAnalysisHistoryEntry) {
+  return `${entry.asset_type}:${entry.symbol}`;
 }
 
 function getHistoryAssetName(entry: AIAnalysisHistoryEntry) {
@@ -291,7 +341,12 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
           {hasValidTargetPrices ? (
             <>
               <div>
-                <p className="text-muted-foreground">Entry</p>
+                <p className="text-muted-foreground">
+                  Entry
+                  {targetPrices.orderType
+                    ? ` · ${targetPrices.orderType === "LIMIT" ? "Limit" : "Market"}`
+                    : ""}
+                </p>
                 <p className="mt-1 font-semibold">
                   {formatMarketPrice(targetPrices.entryPrice, entry.currency)}
                 </p>
@@ -431,7 +486,32 @@ export function AIAnalysisHistory({
   const [selectedStrategy, setSelectedStrategy] =
     useState<TradingStrategy | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [filters, setFilters] = useState(DEFAULT_HISTORY_FILTERS);
+  const [draftFilters, setDraftFilters] = useState(DEFAULT_HISTORY_FILTERS);
+  const [isFilterDialogOpen, setIsFilterDialogOpen] = useState(false);
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const activeFilterCount = Object.values(filters).filter(
+    (value) => value !== "all",
+  ).length;
+  const hasActiveFilters = activeFilterCount > 0;
+  const assetOptions = new Map<string, { value: string; label: string }>();
+  entries.forEach((entry) => {
+    const name = getHistoryAssetName(entry);
+    assetOptions.set(getHistoryAssetKey(entry), {
+      value: getHistoryAssetKey(entry),
+      label: name
+        ? `${name} (${entry.symbol})`
+        : `${entry.symbol} (${entry.asset_type === "crypto" ? "Kripto" : "Saham"})`,
+    });
+  });
+  const yearOptions = Array.from(
+    new Set(
+      entries.flatMap((entry) => {
+        const year = new Date(entry.created_at).getFullYear();
+        return Number.isNaN(year) ? [] : [String(year)];
+      }),
+    ),
+  ).sort((a, b) => Number(b) - Number(a));
   const evaluatedStrategyMetrics = Object.values(strategyMetrics).filter(
     (metric) => metric.evaluatedCount > 0,
   );
@@ -446,6 +526,19 @@ export function AIAnalysisHistory({
     .filter((entry) => {
       const matchesStrategy =
         !selectedStrategy || entry.strategy === selectedStrategy;
+      const matchesAsset =
+        filters.assetKey === "all" ||
+        getHistoryAssetKey(entry) === filters.assetKey;
+      const createdAt = new Date(entry.created_at);
+      const matchesDate =
+        (filters.day === "all" ||
+          createdAt.getDate() === Number(filters.day)) &&
+        (filters.month === "all" ||
+          createdAt.getMonth() + 1 === Number(filters.month)) &&
+        (filters.year === "all" ||
+          createdAt.getFullYear() === Number(filters.year));
+      const matchesFeedback =
+        filters.feedback === "all" || entry.feedback === filters.feedback;
       const assetName = getHistoryAssetName(entry);
       const searchableText = [
         entry.symbol,
@@ -471,7 +564,13 @@ export function AIAnalysisHistory({
         .join(" ")
         .toLowerCase();
 
-      return matchesStrategy && searchableText.includes(normalizedQuery);
+      return (
+        matchesStrategy &&
+        matchesAsset &&
+        matchesDate &&
+        matchesFeedback &&
+        searchableText.includes(normalizedQuery)
+      );
     })
     .sort(
       (a, b) =>
@@ -553,28 +652,228 @@ export function AIAnalysisHistory({
         })}
       </div>
 
-      <div className="relative">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="text"
-          value={searchQuery}
-          onChange={(event) => setSearchQuery(event.target.value)}
-          placeholder="Cari berdasarkan aset, strategi, rekomendasi, atau keyword..."
-          aria-label="Cari histori analisis"
-          className="pl-9 pr-10"
-        />
-        {searchQuery && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Hapus pencarian"
-            onClick={() => setSearchQuery("")}
-            className="absolute inset-y-0 right-1 my-auto text-muted-foreground"
-          >
-            <X />
-          </Button>
-        )}
+      <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="text"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Cari berdasarkan aset, strategi, rekomendasi, atau keyword..."
+            aria-label="Cari histori analisis"
+            className="pl-9 pr-10"
+          />
+          {searchQuery && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Hapus pencarian"
+              onClick={() => setSearchQuery("")}
+              className="absolute inset-y-0 right-1 my-auto text-muted-foreground"
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+        <Dialog
+          open={isFilterDialogOpen}
+          onOpenChange={(open) => {
+            if (open) setDraftFilters(filters);
+            setIsFilterDialogOpen(open);
+          }}
+        >
+          <DialogTrigger asChild>
+            <Button
+              type="button"
+              variant={hasActiveFilters ? "default" : "outline"}
+              className="shrink-0"
+            >
+              <ListFilter />
+
+              {hasActiveFilters && (
+                <span className="ml-1 rounded-full bg-background/20 px-1.5 text-xs">
+                  {activeFilterCount}
+                </span>
+              )}
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Filter histori analisis</DialogTitle>
+              <DialogDescription>
+                Pilih nama aset, tanggal analisis, atau hasil feedback.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="grid gap-4">
+              <div className="grid gap-2">
+                <label
+                  htmlFor="history-filter-asset"
+                  className="text-sm font-medium"
+                >
+                  Nama aset
+                </label>
+                <Select
+                  value={draftFilters.assetKey}
+                  onValueChange={(assetKey) =>
+                    setDraftFilters((current) => ({ ...current, assetKey }))
+                  }
+                >
+                  <SelectTrigger id="history-filter-asset" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Semua aset</SelectItem>
+                    {Array.from(assetOptions.values())
+                      .sort((a, b) => a.label.localeCompare(b.label, "id"))
+                      .map((asset) => (
+                        <SelectItem key={asset.value} value={asset.value}>
+                          {asset.label}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid gap-2">
+                <span className="text-sm font-medium">Tanggal analisis</span>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="grid gap-2">
+                    <label
+                      htmlFor="history-filter-day"
+                      className="text-xs text-muted-foreground"
+                    >
+                      Tanggal
+                    </label>
+                    <Select
+                      value={draftFilters.day}
+                      onValueChange={(day) =>
+                        setDraftFilters((current) => ({ ...current, day }))
+                      }
+                    >
+                      <SelectTrigger id="history-filter-day" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Semua</SelectItem>
+                        {DAY_OPTIONS.map((day) => (
+                          <SelectItem key={day.value} value={day.value}>
+                            {day.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <label
+                      htmlFor="history-filter-month"
+                      className="text-xs text-muted-foreground"
+                    >
+                      Bulan
+                    </label>
+                    <Select
+                      value={draftFilters.month}
+                      onValueChange={(month) =>
+                        setDraftFilters((current) => ({ ...current, month }))
+                      }
+                    >
+                      <SelectTrigger
+                        id="history-filter-month"
+                        className="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Semua</SelectItem>
+                        {MONTH_OPTIONS.map((month) => (
+                          <SelectItem key={month.value} value={month.value}>
+                            {month.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <label
+                      htmlFor="history-filter-year"
+                      className="text-xs text-muted-foreground"
+                    >
+                      Tahun
+                    </label>
+                    <Select
+                      value={draftFilters.year}
+                      onValueChange={(year) =>
+                        setDraftFilters((current) => ({ ...current, year }))
+                      }
+                    >
+                      <SelectTrigger
+                        id="history-filter-year"
+                        className="w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Semua</SelectItem>
+                        {yearOptions.map((year) => (
+                          <SelectItem key={year} value={year}>
+                            {year}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-2">
+                <label
+                  htmlFor="history-filter-feedback"
+                  className="text-sm font-medium"
+                >
+                  Hasil feedback
+                </label>
+                <Select
+                  value={draftFilters.feedback}
+                  onValueChange={(feedback: HistoryFilters["feedback"]) =>
+                    setDraftFilters((current) => ({ ...current, feedback }))
+                  }
+                >
+                  <SelectTrigger
+                    id="history-filter-feedback"
+                    className="w-full"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Semua hasil</SelectItem>
+                    <SelectItem value="success">Berhasil</SelectItem>
+                    <SelectItem value="failure">Gagal</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <DialogFooter className="flex-row justify-between sm:justify-between">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setDraftFilters(DEFAULT_HISTORY_FILTERS)}
+              >
+                Atur ulang
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setFilters(draftFilters);
+                  setIsFilterDialogOpen(false);
+                }}
+              >
+                Terapkan filter
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
 
       {selectedStrategy && (
@@ -599,8 +898,8 @@ export function AIAnalysisHistory({
       {filteredEntries.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-muted-foreground">
-            {normalizedQuery
-              ? "Tidak ada histori yang cocok dengan keyword pencarian."
+            {normalizedQuery || hasActiveFilters
+              ? "Tidak ada histori yang cocok dengan pencarian atau filter yang dipilih."
               : selectedStrategy
                 ? `Belum ada histori ${STRATEGY_LABELS[selectedStrategy]} pada 100 analisis terbaru yang dimuat.`
                 : "Belum ada histori analisis AI. Jalankan analisis dari halaman Stocks atau Crypto untuk mulai mencatat sinyal."}
@@ -612,8 +911,8 @@ export function AIAnalysisHistory({
             <AnalysisHistoryCard key={entry.id} entry={entry} />
           ))}
           <p className="text-center text-xs text-muted-foreground">
-            {normalizedQuery
-              ? `Menampilkan ${filteredEntries.length} dari ${entries.length} histori yang dimuat sesuai pencarian${selectedStrategy ? ` untuk ${STRATEGY_LABELS[selectedStrategy]}` : ""}.`
+            {normalizedQuery || hasActiveFilters
+              ? `Menampilkan ${filteredEntries.length} dari ${entries.length} histori yang dimuat sesuai pencarian dan filter.`
               : selectedStrategy
                 ? `Menampilkan ${filteredEntries.length} dari ${entries.length} histori terbaru yang dimuat untuk ${STRATEGY_LABELS[selectedStrategy]}.`
                 : `Menampilkan ${entries.length} dari ${totalRows} analisis terbaru (maksimal 100).`}

@@ -20,8 +20,115 @@ export type OptimalEntryResult = {
   reason: string;
 };
 
+export type OptimalEntryFromSLResult =
+  | {
+      status: "REJECTED";
+    }
+  | {
+      orderType: "MARKET" | "LIMIT";
+      recommendedEntry: number;
+      stopLossPrice: number;
+      takeProfitPrice: number;
+      slDistancePercent: number;
+      entryOffsetPercent: number;
+      newRiskDistance: number;
+    };
+
 function roundPrice(value: number): number {
   return Number(value.toFixed(4));
+}
+
+function getDecimalPlaces(value: number): number {
+  const [coefficient, exponentText] = value.toString().toLowerCase().split("e");
+  const coefficientDecimals = coefficient.split(".")[1]?.length ?? 0;
+  const exponent = Number(exponentText ?? 0);
+  return Math.min(100, Math.max(0, coefficientDecimals - exponent));
+}
+
+function roundToPricePrecision(value: number, decimalPlaces: number): number {
+  return Number(value.toFixed(decimalPlaces));
+}
+
+export function calculateOptimalEntryFromSL(
+  currentPrice: number,
+  stopLossPrice: number,
+  direction: OptimalEntryDirection,
+  rrRatio: number,
+): OptimalEntryFromSLResult {
+  if (
+    !Number.isFinite(currentPrice) ||
+    currentPrice <= 0 ||
+    !Number.isFinite(stopLossPrice) ||
+    stopLossPrice <= 0 ||
+    !Number.isFinite(rrRatio) ||
+    rrRatio <= 0 ||
+    (direction !== "LONG" && direction !== "SHORT") ||
+    (direction === "LONG" && stopLossPrice >= currentPrice) ||
+    (direction === "SHORT" && stopLossPrice <= currentPrice)
+  ) {
+    return { status: "REJECTED" };
+  }
+
+  const decimalPlaces = getDecimalPlaces(currentPrice);
+  const roundedStopLossPrice = roundToPricePrecision(
+    stopLossPrice,
+    decimalPlaces,
+  );
+  const slDistancePercent =
+    (Math.abs(currentPrice - stopLossPrice) / currentPrice) * 100;
+  const entryOffsetPercent = Math.floor(slDistancePercent) / 2;
+  const orderType = entryOffsetPercent === 0 ? "MARKET" : "LIMIT";
+  const unroundedEntry =
+    orderType === "MARKET"
+      ? currentPrice
+      : direction === "LONG"
+        ? currentPrice * (1 - entryOffsetPercent / 100)
+        : currentPrice * (1 + entryOffsetPercent / 100);
+  const recommendedEntry = roundToPricePrecision(
+    unroundedEntry,
+    decimalPlaces,
+  );
+
+  if (
+    (direction === "LONG" && roundedStopLossPrice >= recommendedEntry) ||
+    (direction === "SHORT" && roundedStopLossPrice <= recommendedEntry)
+  ) {
+    return { status: "REJECTED" };
+  }
+
+  const newRiskDistance = roundToPricePrecision(
+    Math.abs(recommendedEntry - roundedStopLossPrice),
+    decimalPlaces,
+  );
+  const takeProfitPrice = roundToPricePrecision(
+    direction === "LONG"
+      ? recommendedEntry + newRiskDistance * rrRatio
+      : recommendedEntry - newRiskDistance * rrRatio,
+    decimalPlaces,
+  );
+
+  if (
+    !Number.isFinite(slDistancePercent) ||
+    !Number.isFinite(recommendedEntry) ||
+    !Number.isFinite(newRiskDistance) ||
+    newRiskDistance <= 0 ||
+    !Number.isFinite(takeProfitPrice) ||
+    takeProfitPrice <= 0 ||
+    (direction === "LONG" && takeProfitPrice <= recommendedEntry) ||
+    (direction === "SHORT" && takeProfitPrice >= recommendedEntry)
+  ) {
+    return { status: "REJECTED" };
+  }
+
+  return {
+    orderType,
+    recommendedEntry,
+    stopLossPrice: roundedStopLossPrice,
+    takeProfitPrice,
+    slDistancePercent,
+    entryOffsetPercent,
+    newRiskDistance,
+  };
 }
 
 export function calculateOptimalEntry(
