@@ -1,7 +1,10 @@
 import { aiAnalysisResponseSchema } from "@/constants/market-constant";
 import { AIAnalysisRequest, AIAnalysisResponse, Currency } from "./types";
 import type { MarketAnalysisContext } from "./ai-analysis-context";
-import { formatCurrency } from "@/lib/format";
+import {
+  formatCurrencyWithTrailingSymbol,
+  formatMarketPrice,
+} from "@/lib/format";
 
 const STATIC_STOP_LOSS_PERCENTAGES = {
   scalping: 1,
@@ -76,11 +79,11 @@ export function buildAnalysisPrompt(
     convertedSlowValue,
     convertedSupport,
     convertedResistance,
+    convertedVolumeProfile,
     anchorTrendMethod,
     marketDataSource,
-    momentumValidation,
+    signalVotes,
     anchorRsiBlockReason,
-    atrMultiplier,
     riskRewardRatio,
   } = context;
   const anchorMomentumGuidance =
@@ -109,26 +112,30 @@ export function buildAnalysisPrompt(
     - ${anchorMomentumGuidance}
     - Execution Timeframe ${timeframe.execution}: sinyal lokal ${techData.consensusSignal}.
     - Skor konfluensi Execution: ${techData.bullishCount} bullish dan ${techData.bearishCount} bearish dari 3 indikator.
+    - Suara entry 3-dari-4: Beli ${signalVotes.buy}/4, Jual ${signalVotes.sell}/4. Komponennya adalah tren Anchor yang searah, validasi momentum/reversal untuk arah tersebut, volume yang mendukung arah, dan ADX di atas ambang.
     - Filter kekuatan tren ADX di Execution Timeframe: ADX(${techData.adx.period}) = ${techData.adx.value === null ? "tidak tersedia" : techData.adx.value.toFixed(2)}, ambang > ${techData.adx.threshold}. Filter ${techData.adx.isStrong ? "lolos" : "tidak lolos"}.
-    - Indikator momentum yang dipilih: ${request.momentum_indicator}. Validasi momentum dan potensi reversal: ${momentumValidation ? `${momentumValidation.isValid ? "lolos" : "gagal"} — ${momentumValidation.reason}` : "tidak dijalankan karena sinyal lokal netral"}.
+    - Indikator momentum yang dipilih: ${request.momentum_indicator}. Validasi momentum/reversal untuk Beli: ${signalVotes.momentumBuy ? "lolos" : "gagal"}; untuk Jual: ${signalVotes.momentumSell ? "lolos" : "gagal"}.
     - Status validasi multi-timeframe: **${signalStatus}**
     - Rekomendasi sistem yang wajib digunakan: **${systemRecommendation}**
     Jangan mengubah status atau rekomendasi sistem.
-    Jika ADX tidak tersedia atau kekuatan tren belum melewati ambang, rekomendasi wajib "Wait & See".
-    Jika indikator momentum yang dipilih adalah RSI, RSI Anchor Timeframe di atas 75 saat sinyal lokal Bullish atau di bawah 25 saat sinyal lokal Bearish wajib menahan sinyal dengan rekomendasi "Wait & See".
-    Jika validasi momentum dan reversal gagal pada sinyal trending, rekomendasi wajib "Wait & See" dan jangan memberikan target transaksi.
+    Sinyal Beli/Jual hanya boleh diberikan jika sistem menyetujui status dengan setidaknya 3 dari 4 suara. ADX lemah/tidak tersedia dan validasi momentum/reversal yang gagal masing-masing hanya bernilai satu suara negatif; keduanya bukan veto tersendiri jika total suara tetap mencapai 3.
+    Jika indikator momentum yang dipilih adalah RSI, RSI Anchor Timeframe di atas 75 wajib menahan Beli dan RSI di bawah 25 wajib menahan Jual.
+    RSI ekstrem pada Anchor tetap menjadi veto terlepas dari jumlah suara.
+    Stop loss memakai ATR 1.0x tanpa multiplier tambahan. Untuk Scalping dan Day Trading: Beli = support terendah - ATR; Jual = resistance tertinggi + ATR. Untuk Swing Trading dan Investing, tambahkan rata-rata ekor bawah/atas 20 candle eksekusi pada buffer tersebut. Jika ATR tidak tersedia, gunakan persentase risiko statis.
 
     DETAIL INDIKATOR (DALAM ${currency}):
     - Harga terakhir Execution TF: ${formattedLastClose} (angka: ${convertedLastClose})
-    - ATR (14 RMA) Execution TF: ${convertedAtrValue === null ? "Tidak tersedia; gunakan stop loss statis darurat" : formatCurrency(convertedAtrValue, currency)}
+    - ATR (14 RMA) Execution TF: ${convertedAtrValue === null ? "Tidak tersedia; gunakan stop loss statis darurat" : formatCurrencyWithTrailingSymbol(convertedAtrValue, currency)}
     - Stop loss statis darurat jika ATR tidak tersedia: ${STATIC_STOP_LOSS_PERCENTAGES[request.strategy]}% dari harga entry.
-    - Parameter risiko: Multiplier ATR ${atrMultiplier}x, Rasio R:R 1:${riskRewardRatio}
-    - Trend Execution (${techData.trend.name}): ${techData.trend.signal}, Fast ${convertedFastValue === null ? "-" : formatCurrency(convertedFastValue, currency)}, Slow ${convertedSlowValue === null ? "-" : formatCurrency(convertedSlowValue, currency)}.
+    - Parameter risiko: ATR 1.0x tanpa multiplier tambahan, Rasio R:R 1:${riskRewardRatio}
+    - Rata-rata ekor bawah/atas 20 candle execution: ${formatMarketPrice(context.convertedAvgLowerWick, currency)} / ${formatMarketPrice(context.convertedAvgUpperWick, currency)} (hanya ditambahkan pada stop loss Swing Trading dan Investing).
+    - Trend Execution (${techData.trend.name}): ${techData.trend.signal}, Fast ${convertedFastValue === null ? "-" : formatMarketPrice(convertedFastValue, currency)}, Slow ${convertedSlowValue === null ? "-" : formatMarketPrice(convertedSlowValue, currency)}.
     - Nilai momentum Execution ${timeframe.execution} hanya dipakai untuk sinyal lokal dan konfirmasi reversal; jangan gunakan untuk menyimpulkan zona jenuh Anchor.
     - Nilai momentum Anchor ${timeframe.anchor} yang wajib dipakai untuk penilaian jenuh/pembalikan: ${request.momentum_indicator === "RSI" ? `RSI ${anchorTechData.rsi.value?.toFixed(2) ?? "tidak tersedia"}` : request.momentum_indicator === "MACD" ? `Histogram MACD ${anchorTechData.momentum.macdHistogram?.toFixed(4) ?? "tidak tersedia"}` : `Stochastic %K ${anchorTechData.momentum.stochK?.toFixed(2) ?? "tidak tersedia"}`}.
     - Volume (${techData.volume.name}): Sinyal ${techData.volume.signal}
-    - Support Execution terdekat: [${convertedSupport.join(", ")}]
-    - Resistance Execution terdekat: [${convertedResistance.join(", ")}]
+    - Volume Profile (POC / VAH / VAL): POC ${formatMarketPrice(convertedVolumeProfile.poc, currency)}, VAH ${formatMarketPrice(convertedVolumeProfile.vah, currency)}, VAL ${formatMarketPrice(convertedVolumeProfile.val, currency)} (acuan utama Support & Resistance)
+    - Support Execution terdekat: [${convertedSupport.map((value) => formatMarketPrice(value, currency)).join(", ")}]
+    - Resistance Execution terdekat: [${convertedResistance.map((value) => formatMarketPrice(value, currency)).join(", ")}]
 
     Jika status approved, sistem menghitung level transaksi dengan metode trending. Jika status bukan approved, jangan berikan target transaksi.
     Saat menjelaskan istilah: tren utama adalah arah pergerakan yang lebih besar; timeframe eksekusi adalah rentang yang dipakai untuk mencari titik transaksi; support adalah area harga yang berpotensi menahan penurunan; resistance adalah area yang berpotensi menahan kenaikan; ATR menggambarkan besar-kecilnya gerakan harga. Gunakan penjelasan ini secara singkat hanya jika istilah tersebut disebut.
@@ -166,19 +173,23 @@ export function buildAnalysisResult(
   if (isLong || isShort) {
     const entryPrice = context.convertedLastClose;
     const keyLevel = isLong
-      ? context.convertedSupport[0]
-      : context.convertedResistance[0];
+      ? Math.min(...context.convertedSupport)
+      : Math.max(...context.convertedResistance);
     const atrBuffer =
-      context.convertedAtrValue === null
-        ? null
-        : context.atrMultiplier * context.convertedAtrValue;
+      context.convertedAtrValue === null ? null : context.convertedAtrValue;
+    const wickBuffer =
+      request.strategy === "swing_trading" || request.strategy === "investing"
+        ? isLong
+          ? context.convertedAvgLowerWick
+          : context.convertedAvgUpperWick
+        : 0;
     const staticRiskDistance =
       entryPrice * (STATIC_STOP_LOSS_PERCENTAGES[request.strategy] / 100);
     const stopLoss =
       atrBuffer !== null
         ? isLong
-          ? keyLevel - atrBuffer
-          : keyLevel + atrBuffer
+          ? keyLevel - atrBuffer - wickBuffer
+          : keyLevel + atrBuffer + wickBuffer
         : isLong
           ? entryPrice - staticRiskDistance
           : entryPrice + staticRiskDistance;
@@ -270,6 +281,7 @@ export function buildAnalysisResult(
     executionTimeframe: context.timeframe.execution,
     stopMethod,
     targetPrices,
+    volumeProfile: context.convertedVolumeProfile,
     keyLevels: {
       support: context.convertedSupport,
       resistance: context.convertedResistance,

@@ -148,9 +148,9 @@ export const CRYPTO_ASSETS: AssetConfig[] = [
     isTradeable: true,
   },
   {
-    symbol: "ASTERUSDT",
-    shortSymbol: "ASTER",
-    name: "Aster",
+    symbol: "TAOUSDT",
+    shortSymbol: "TAO",
+    name: "Bittensor",
     isTradeable: true,
   },
   {
@@ -160,9 +160,9 @@ export const CRYPTO_ASSETS: AssetConfig[] = [
     isTradeable: true,
   },
   {
-    symbol: "PUMPUSDT",
-    shortSymbol: "PUMP",
-    name: "Pump.fun",
+    symbol: "NEARUSDT",
+    shortSymbol: "NEAR",
+    name: "NEAR Protocol",
     isTradeable: true,
   },
   {
@@ -264,6 +264,7 @@ export function getAssetLogoUrl(symbol: string, assetType: string): string {
     BUMI: "https://s3-symbol-logo.tradingview.com/bumi-resources-minerals--big.svg",
     BSDE: "https://s3-symbol-logo.tradingview.com/bumi-serpong-damai--big.svg",
     GOTO: "https://s3-symbol-logo.tradingview.com/goto-gojek-tokopedia-rp-1--big.svg",
+    TAO: "https://s3-symbol-logo.tradingview.com/bittensor--big.svg",
   };
 
   return stockLogos[cleanSymbol] || "";

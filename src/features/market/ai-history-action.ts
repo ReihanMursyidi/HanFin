@@ -6,7 +6,6 @@ import { aiAnalysisResponseSchema } from "@/constants/market-constant";
 import { createClient } from "@/lib/supabase/server";
 import {
   AI_ANALYSIS_FEEDBACK,
-  AI_ANALYSIS_EVALUATION_LIMIT,
   AIAnalysisFeedback,
   AIAnalysisHistorySummary,
   AIAnalysisStrategyMetric,
@@ -52,35 +51,43 @@ async function getStrategyMetrics(
 ): Promise<
   Record<(typeof TRADING_STRATEGIES)[number], AIAnalysisStrategyMetric>
 > {
+  const pageSize = 1000;
   const evaluationResults = await Promise.all(
-    TRADING_STRATEGIES.map((strategy) =>
-      supabase
-        .from("ai_market_analysis_history")
-        .select("feedback")
-        .eq("user_id", userId)
-        .eq("strategy", strategy)
-        .in("feedback", ["success", "failure"])
-        .order("reviewed_at", { ascending: false })
-        .limit(AI_ANALYSIS_EVALUATION_LIMIT),
-    ),
+    TRADING_STRATEGIES.map(async (strategy) => {
+      const feedbackRows: { feedback: string }[] = [];
+
+      for (let from = 0; ; from += pageSize) {
+        const result = await supabase
+          .from("ai_market_analysis_history")
+          .select("feedback")
+          .eq("user_id", userId)
+          .eq("strategy", strategy)
+          .in("feedback", ["success", "failure"])
+          .order("reviewed_at", { ascending: false })
+          .range(from, from + pageSize - 1);
+
+        if (result.error) {
+          throw new Error(
+            `Failed to calculate ${strategy} win rate: ${result.error.message}`,
+          );
+        }
+
+        feedbackRows.push(...(result.data ?? []));
+        if (!result.data || result.data.length < pageSize) break;
+      }
+
+      return feedbackRows;
+    }),
   );
 
   return Object.fromEntries(
     TRADING_STRATEGIES.map((strategy, index) => {
       const result = evaluationResults[index];
-      if (result.error) {
-        throw new Error(
-          `Failed to calculate ${strategy} win rate: ${result.error.message}`,
-        );
-      }
-      if (result.data === null) {
-        throw new Error(`${strategy} evaluation data was not returned`);
-      }
 
-      const successfulCount = result.data.filter(
+      const successfulCount = result.filter(
         (row) => row.feedback === "success",
       ).length;
-      const evaluatedCount = result.data.length;
+      const evaluatedCount = result.length;
 
       const metric: AIAnalysisStrategyMetric = {
         winRate:

@@ -1,5 +1,6 @@
 export {
   calculateTechnicalIndicators,
+  calculateVolumeProfile,
   getStrategyADXSettings,
   getStrategyTrendPeriods,
 } from "./technical-indicators";
@@ -7,7 +8,20 @@ export type {
   TechnicalAnalysisResult,
   TrendCalculationOptions,
 } from "./technical-indicators";
+export type { VolumeProfileResult } from "./types";
 export { validateSingleMomentum } from "./momentum-validation";
+export { calculateOptimalEntry } from "./optimal-entry";
+export { calculateAntiHuntSL } from "./anti-hunt-stop-loss";
+export type {
+  OptimalEntryDirection,
+  OptimalEntryMethod,
+  OptimalEntryResult,
+} from "./optimal-entry";
+export type {
+  ExecutionOHLC,
+  AntiHuntDirection,
+  AntiHuntStopLossResult,
+} from "./anti-hunt-stop-loss";
 export type {
   MomentumReversalValidation,
   MomentumSignalDirection,

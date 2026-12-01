@@ -3,7 +3,6 @@ import {
   ATR,
   EMA,
   MACD,
-  MFI,
   OBV,
   RSI,
   SMA,
@@ -15,12 +14,107 @@ import type {
   OHLCData,
   TradingStrategy,
   TrendIndicator,
+  VolumeProfileResult,
 } from "./types";
 
 export interface TrendCalculationOptions {
   indicator: TrendIndicator;
   fastPeriod: number;
   slowPeriod: number;
+}
+
+export function calculateVolumeProfile(
+  ohlcvExecution: OHLCData[],
+  rows: number = 60,
+  valueAreaPct: number = 0.68,
+): VolumeProfileResult {
+  if (!ohlcvExecution || ohlcvExecution.length === 0) {
+    return { poc: 0, vah: 0, val: 0, totalVolume: 0 };
+  }
+
+  const candles = ohlcvExecution.slice(-200);
+  let maxHigh = -Infinity;
+  let minLow = Infinity;
+
+  for (const candle of candles) {
+    if (candle.high > maxHigh) maxHigh = candle.high;
+    if (candle.low < minLow) minLow = candle.low;
+  }
+
+  const rowSize = (maxHigh - minLow) / rows;
+  if (rowSize === 0) {
+    const totalVol = candles.reduce((sum, c) => sum + (c.volume ?? 0), 0);
+    const rounded = Number(minLow.toFixed(2));
+    return {
+      poc: rounded,
+      vah: rounded,
+      val: rounded,
+      totalVolume: Number(totalVol.toFixed(2)),
+    };
+  }
+
+  const volumeProfile = new Array<number>(rows).fill(0);
+  let totalVolume = 0;
+
+  for (const candle of candles) {
+    const vol = candle.volume ?? 0;
+    const startRow = Math.max(
+      0,
+      Math.min(rows - 1, Math.floor((candle.low - minLow) / rowSize)),
+    );
+    const endRow = Math.max(
+      0,
+      Math.min(rows - 1, Math.floor((candle.high - minLow) / rowSize)),
+    );
+    const volumePerRow = vol / (endRow - startRow + 1);
+
+    for (let i = startRow; i <= endRow; i++) {
+      volumeProfile[i] += volumePerRow;
+    }
+    totalVolume += vol;
+  }
+
+  let pocIndex = 0;
+  for (let i = 1; i < rows; i++) {
+    if (volumeProfile[i] > volumeProfile[pocIndex]) pocIndex = i;
+  }
+
+  const poc = minLow + (pocIndex + 0.5) * rowSize;
+  const targetVolume = totalVolume * valueAreaPct;
+  let accumulatedVolume = volumeProfile[pocIndex];
+  let upIndex = pocIndex;
+  let downIndex = pocIndex;
+
+  while (
+    accumulatedVolume < targetVolume &&
+    (upIndex < rows - 1 || downIndex > 0)
+  ) {
+    const nextUp = upIndex + 1 < rows ? volumeProfile[upIndex + 1] : -1;
+    const nextDown = downIndex - 1 >= 0 ? volumeProfile[downIndex - 1] : -1;
+    if (nextUp >= nextDown) {
+      upIndex++;
+      accumulatedVolume += volumeProfile[upIndex];
+    } else {
+      downIndex--;
+      accumulatedVolume += volumeProfile[downIndex];
+    }
+  }
+
+  const vah = minLow + (upIndex + 1) * rowSize;
+  const val = minLow + downIndex * rowSize;
+
+  const formatPrice = (price: number) => {
+    if (price >= 1000) return Number(price.toFixed(2));
+    if (price >= 1) return Number(price.toFixed(4));
+    return Number(price.toFixed(6));
+  };
+
+  return {
+    poc: formatPrice(poc),
+    vah: formatPrice(vah),
+    val: formatPrice(val),
+    totalVolume: Number(totalVolume.toFixed(2)),
+  };
 }
 
 const STRATEGY_ADX_SETTINGS = {
@@ -34,6 +128,7 @@ export function getStrategyADXSettings(strategy: TradingStrategy) {
   return STRATEGY_ADX_SETTINGS[strategy];
 }
 
+// "Sesungguhnya Kami menciptakan segala sesuatu sesuai dengan ukuran." (Q.S. Al-Qomar:49)
 export function getStrategyTrendPeriods(strategy: TradingStrategy) {
   if (strategy === "scalping") return { fastPeriod: 5, slowPeriod: 8 };
   if (strategy === "day_trading") return { fastPeriod: 13, slowPeriod: 21 };
@@ -83,9 +178,9 @@ export interface TechnicalAnalysisResult {
     name: string;
     obvTrend?: "Accumulation" | "Distribution" | "Neutral";
     vwapValue?: number | null;
-    mfiValue?: number | null;
     signal: "Accumulation" | "Distribution" | "Neutral";
   };
+  volumeProfile: VolumeProfileResult;
   keyLevels: {
     support: number[];
     resistance: number[];
@@ -278,7 +373,6 @@ export function calculateTechnicalIndicators(
   // D. VOLUME INDICATOR
   let obvTrend: "Accumulation" | "Distribution" | "Neutral" = "Neutral";
   let vwapValue: number | null = null;
-  let mfiValue: number | null = null;
   let volumeSignal: "Accumulation" | "Distribution" | "Neutral" = "Neutral";
 
   if (request.volume_indicator === "VWAP") {
@@ -292,21 +386,6 @@ export function calculateTechnicalIndicators(
     vwapValue = vwapResult[vwapResult.length - 1] || null;
     if (vwapValue) {
       volumeSignal = lastClose > vwapValue ? "Accumulation" : "Distribution";
-    }
-  } else if (request.volume_indicator === "VOLUME_PROFILE") {
-    const mfiResult = MFI.calculate({
-      high: highs,
-      low: lows,
-      close: closes,
-      volume: volumes,
-      period: 14,
-    });
-
-    mfiValue = mfiResult[mfiResult.length - 1] || null;
-    if (mfiValue !== null) {
-      if (mfiValue <= 20) volumeSignal = "Accumulation";
-      else if (mfiValue >= 80) volumeSignal = "Distribution";
-      else volumeSignal = mfiValue > 50 ? "Accumulation" : "Distribution";
     }
   } else {
     const obvResult = OBV.calculate({ close: closes, volume: volumes });
@@ -343,24 +422,40 @@ export function calculateTechnicalIndicators(
   else if (bearishCount >= 2) consensusSignal = "Potensi Koreksi (Bearish)";
 
   // F. KEY LEVELS (Support & Resistance Terdekat dari 30 Candle Terakhir)
+  const volumeProfile = calculateVolumeProfile(candles, 60, 0.68);
+  const vpLevels = [
+    volumeProfile.val,
+    volumeProfile.poc,
+    volumeProfile.vah,
+  ].filter((level) => level > 0);
+
   const recentCandles = candles.slice(-30);
-  const validSupports = recentCandles
+  const vpSupports = vpLevels
+    .filter((level) => level < lastClose)
+    .sort((a, b) => b - a);
+  const candleSupports = recentCandles
     .map((c) => c.low)
     .filter((low) => low < lastClose)
-    .sort((a, b) => b - a); // Urutkan dari terdekat ke lastClose
+    .sort((a, b) => b - a);
 
-  const validResistances = recentCandles
+  const vpResistances = vpLevels
+    .filter((level) => level > lastClose)
+    .sort((a, b) => a - b);
+  const candleResistances = recentCandles
     .map((c) => c.high)
     .filter((high) => high > lastClose)
-    .sort((a, b) => a - b); // Urutkan dari terdekat ke lastClose
+    .sort((a, b) => a - b);
 
-  const sup1 = validSupports[0] ?? lastClose * 0.97;
+  const sup1 = vpSupports[0] ?? candleSupports[0] ?? lastClose * 0.97;
   const sup2 =
-    validSupports[Math.floor(validSupports.length / 2)] ?? lastClose * 0.93;
+    vpSupports[1] ??
+    candleSupports.find((low) => low < sup1) ??
+    lastClose * 0.93;
 
-  const res1 = validResistances[0] ?? lastClose * 1.03;
+  const res1 = vpResistances[0] ?? candleResistances[0] ?? lastClose * 1.03;
   const res2 =
-    validResistances[Math.floor(validResistances.length / 2)] ??
+    vpResistances[1] ??
+    candleResistances.find((high) => high > res1) ??
     lastClose * 1.07;
 
   return {
@@ -397,9 +492,9 @@ export function calculateTechnicalIndicators(
       name: request.volume_indicator,
       obvTrend,
       vwapValue,
-      mfiValue,
       signal: volumeSignal,
     },
+    volumeProfile,
     keyLevels: {
       support: [sup1, sup2],
       resistance: [res1, res2],

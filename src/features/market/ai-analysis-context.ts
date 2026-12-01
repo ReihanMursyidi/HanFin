@@ -17,13 +17,13 @@ import {
   calculateTechnicalIndicators,
   getStrategyTrendPeriods,
 } from "./technical-analysis";
-import { convertCurrency, formatCurrency } from "@/lib/format";
+import { convertCurrency, formatMarketPrice } from "@/lib/format";
 
 const RISK_PARAMETERS = {
-  scalping: { atrMultiplier: 0.75, riskRewardRatio: 1.5 },
-  day_trading: { atrMultiplier: 1.5, riskRewardRatio: 2 },
-  swing_trading: { atrMultiplier: 2, riskRewardRatio: 3 },
-  investing: { atrMultiplier: 3, riskRewardRatio: 4 },
+  scalping: { riskRewardRatio: 1.5 },
+  day_trading: { riskRewardRatio: 2 },
+  swing_trading: { riskRewardRatio: 3 },
+  investing: { riskRewardRatio: 4 },
 } as const;
 
 const TIMEFRAMES = {
@@ -60,18 +60,31 @@ export type MarketAnalysisContext = {
   convertedLastClose: number;
   formattedLastClose: string;
   convertedAtrValue: number | null;
+  convertedAvgLowerWick: number;
+  convertedAvgUpperWick: number;
   convertedFastValue: number | null;
   convertedSlowValue: number | null;
   convertedSupport: number[];
   convertedResistance: number[];
+  convertedVolumeProfile: {
+    poc: number;
+    vah: number;
+    val: number;
+    totalVolume: number;
+  };
   anchorTrendMethod: string;
   marketDataSource: string;
   momentumValidation: {
     isValid: boolean;
     reason: string;
   } | null;
+  signalVotes: {
+    buy: number;
+    sell: number;
+    momentumBuy: boolean;
+    momentumSell: boolean;
+  };
   anchorRsiBlockReason: string | null;
-  atrMultiplier: number;
   riskRewardRatio: number;
 };
 
@@ -218,28 +231,74 @@ export async function prepareAnalysisContext(
       : techData.consensusSignal === "Potensi Koreksi (Bearish)"
         ? "Bearish"
         : null;
+  const openPrices = executionCandles.map((candle) => candle.open);
+  const highPrices = executionCandles.map((candle) => candle.high);
+  const lowPrices = executionCandles.map((candle) => candle.low);
+  const closePrices = executionCandles.map((candle) => candle.close);
+  const volumes = executionCandles.map((candle) => candle.volume ?? Number.NaN);
+  const momentumBuyValidation = validateSingleMomentum(
+    "LONG",
+    openPrices,
+    highPrices,
+    lowPrices,
+    closePrices,
+    volumes,
+    request.momentum_indicator,
+  );
+  const momentumSellValidation = validateSingleMomentum(
+    "SHORT",
+    openPrices,
+    highPrices,
+    lowPrices,
+    closePrices,
+    volumes,
+    request.momentum_indicator,
+  );
+  const adxVote = techData.adx.isStrong;
+  const signalVotes = {
+    buy:
+      Number(anchorTechData.trend.signal === "Bullish") +
+      Number(momentumBuyValidation.isValid) +
+      Number(techData.volume.signal === "Accumulation") +
+      Number(adxVote),
+    sell:
+      Number(anchorTechData.trend.signal === "Bearish") +
+      Number(momentumSellValidation.isValid) +
+      Number(techData.volume.signal === "Distribution") +
+      Number(adxVote),
+    momentumBuy: momentumBuyValidation.isValid,
+    momentumSell: momentumSellValidation.isValid,
+  };
+  const voteThreshold = 3;
+  const approvedDirection =
+    signalVotes.buy >= voteThreshold && signalVotes.sell < voteThreshold
+      ? "Bullish"
+      : signalVotes.sell >= voteThreshold && signalVotes.buy < voteThreshold
+        ? "Bearish"
+        : null;
+  const validationDirection = approvedDirection ?? localDirection;
+  const momentumValidation =
+    validationDirection === "Bullish"
+      ? momentumBuyValidation
+      : validationDirection === "Bearish"
+        ? momentumSellValidation
+        : null;
   const anchorRsi =
     request.momentum_indicator === "RSI" ? anchorTechData.rsi.value : null;
   const anchorRsiBlockReason =
-    localDirection === "Bullish" && anchorRsi !== null && anchorRsi > 75
+    validationDirection === "Bullish" && anchorRsi !== null && anchorRsi > 75
       ? `RSI Anchor Timeframe ${timeframe.anchor} sebesar ${anchorRsi.toFixed(2)} di atas 75; sinyal Beli ditahan.`
-      : localDirection === "Bearish" && anchorRsi !== null && anchorRsi < 25
+      : validationDirection === "Bearish" &&
+          anchorRsi !== null &&
+          anchorRsi < 25
         ? `RSI Anchor Timeframe ${timeframe.anchor} sebesar ${anchorRsi.toFixed(2)} di bawah 25; sinyal Jual ditahan.`
         : null;
-  const momentumValidation =
-    localDirection === null
-      ? null
-      : validateSingleMomentum(
-          localDirection === "Bullish" ? "LONG" : "SHORT",
-          executionCandles.map((candle) => candle.open),
-          executionCandles.map((candle) => candle.high),
-          executionCandles.map((candle) => candle.low),
-          executionCandles.map((candle) => candle.close),
-          executionCandles.map((candle) => candle.volume ?? Number.NaN),
-          request.momentum_indicator,
-        );
   let signalStatus: SignalStatus;
-  if (techData.adx.value === null || !techData.adx.isStrong) {
+  if (anchorRsiBlockReason !== null) {
+    signalStatus = "wait_for_anchor_rsi_extreme";
+  } else if (approvedDirection !== null) {
+    signalStatus = "approved";
+  } else if (techData.adx.value === null || !techData.adx.isStrong) {
     signalStatus = "wait_for_weak_adx";
   } else if (anchorTechData.trend.signal === "Neutral") {
     signalStatus = "wait_for_major_trend";
@@ -247,16 +306,14 @@ export async function prepareAnalysisContext(
     signalStatus = "wait_for_execution_signal";
   } else if (anchorTechData.trend.signal !== localDirection) {
     signalStatus = "rejected_against_major_trend";
-  } else if (anchorRsiBlockReason !== null) {
-    signalStatus = "wait_for_anchor_rsi_extreme";
   } else if (!momentumValidation?.isValid) {
     signalStatus = "wait_for_momentum_reversal";
   } else {
-    signalStatus = "approved";
+    signalStatus = "wait_for_execution_signal";
   }
   const systemRecommendation: AIAnalysisResponse["recommendation"] =
     signalStatus === "approved"
-      ? localDirection === "Bullish"
+      ? approvedDirection === "Bullish"
         ? "Beli"
         : "Jual"
       : "Wait & See";
@@ -273,6 +330,25 @@ export async function prepareAnalysisContext(
     techData.atrValue === null
       ? null
       : convertCurrency(techData.atrValue, baseCurrency, currency, fxRate);
+  const recentExecutionCandles = executionCandles.slice(-20);
+  const convertedAvgLowerWick = convertCurrency(
+    recentExecutionCandles.reduce(
+      (total, { open, close, low }) => total + Math.min(open, close) - low,
+      0,
+    ) / recentExecutionCandles.length,
+    baseCurrency,
+    currency,
+    fxRate,
+  );
+  const convertedAvgUpperWick = convertCurrency(
+    recentExecutionCandles.reduce(
+      (total, { high, open, close }) => total + high - Math.max(open, close),
+      0,
+    ) / recentExecutionCandles.length,
+    baseCurrency,
+    currency,
+    fxRate,
+  );
   const convertedFastValue = techData.trend.fastValue
     ? convertCurrency(techData.trend.fastValue, baseCurrency, currency, fxRate)
     : null;
@@ -285,11 +361,32 @@ export async function prepareAnalysisContext(
   const convertedResistance = techData.keyLevels.resistance.map((value) =>
     convertCurrency(value, baseCurrency, currency, fxRate),
   );
+  const convertedVolumeProfile = {
+    poc: convertCurrency(
+      techData.volumeProfile.poc,
+      baseCurrency,
+      currency,
+      fxRate,
+    ),
+    vah: convertCurrency(
+      techData.volumeProfile.vah,
+      baseCurrency,
+      currency,
+      fxRate,
+    ),
+    val: convertCurrency(
+      techData.volumeProfile.val,
+      baseCurrency,
+      currency,
+      fxRate,
+    ),
+    totalVolume: techData.volumeProfile.totalVolume,
+  };
   const anchorTrendMethod =
     anchorTechData.trend.name === "ADX"
       ? `ADX ${anchorTechData.adx.period}`
       : `${anchorTechData.trend.name} ${anchorTechData.trend.fastPeriod}/${anchorTechData.trend.slowPeriod}`;
-  const { atrMultiplier, riskRewardRatio } = RISK_PARAMETERS[request.strategy];
+  const { riskRewardRatio } = RISK_PARAMETERS[request.strategy];
   return {
     timeframe,
     anchorCandles,
@@ -299,17 +396,20 @@ export async function prepareAnalysisContext(
     signalStatus,
     systemRecommendation,
     convertedLastClose,
-    formattedLastClose: formatCurrency(convertedLastClose, currency),
+    formattedLastClose: formatMarketPrice(convertedLastClose, currency),
     convertedAtrValue,
+    convertedAvgLowerWick,
+    convertedAvgUpperWick,
     convertedFastValue,
     convertedSlowValue,
     convertedSupport,
     convertedResistance,
+    convertedVolumeProfile,
     anchorTrendMethod,
     marketDataSource,
     momentumValidation,
+    signalVotes,
     anchorRsiBlockReason,
-    atrMultiplier,
     riskRewardRatio,
   };
 }

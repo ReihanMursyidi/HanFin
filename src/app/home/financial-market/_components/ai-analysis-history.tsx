@@ -32,7 +32,6 @@ import type {
   AIAnalysisStrategyMetric,
   TradingStrategy,
 } from "@/features/market/types";
-import { AI_ANALYSIS_EVALUATION_LIMIT } from "@/features/market/types";
 import {
   deleteAIAnalysisHistoryEntry,
   updateAIAnalysisFeedback,
@@ -41,7 +40,11 @@ import {
   UI_CRYPTO_OPTIONS,
   UI_STOCK_OPTIONS,
 } from "@/constants/market-constant";
-import { formatCurrency, formatDate } from "@/lib/format";
+import {
+  formatCurrencyWithTrailingSymbol,
+  formatDate,
+  formatMarketPrice,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const FEEDBACK_OPTIONS: {
@@ -279,7 +282,10 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
             <p className="mt-1 font-semibold">
               {analysis.atrValue === null
                 ? "Tidak tersedia"
-                : formatCurrency(analysis.atrValue, entry.currency)}
+                : formatCurrencyWithTrailingSymbol(
+                    analysis.atrValue,
+                    entry.currency,
+                  )}
             </p>
           </div>
           {hasValidTargetPrices ? (
@@ -287,20 +293,20 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
               <div>
                 <p className="text-muted-foreground">Entry</p>
                 <p className="mt-1 font-semibold">
-                  {formatCurrency(targetPrices.entryPrice, entry.currency)}
+                  {formatMarketPrice(targetPrices.entryPrice, entry.currency)}
                 </p>
               </div>
               <div>
                 <p className="text-muted-foreground">Take Profit</p>
                 <p className="mt-1 font-semibold text-emerald-600">
-                  {formatCurrency(targetPrices.takeProfit, entry.currency)} (
+                  {formatMarketPrice(targetPrices.takeProfit, entry.currency)} (
                   {targetPrices.takeProfitPercent.toFixed(2)}%)
                 </p>
               </div>
               <div>
                 <p className="text-muted-foreground">Stop Loss</p>
                 <p className="mt-1 font-semibold text-destructive">
-                  {formatCurrency(targetPrices.stopLoss, entry.currency)} (
+                  {formatMarketPrice(targetPrices.stopLoss, entry.currency)} (
                   {targetPrices.stopLossPercent.toFixed(2)}%)
                 </p>
               </div>
@@ -330,13 +336,13 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
                 Harga terakhir:{" "}
                 {analysis.lastClose == null
                   ? "-"
-                  : formatCurrency(analysis.lastClose, entry.currency)}
+                  : formatMarketPrice(analysis.lastClose, entry.currency)}
               </p>
               <p>
                 ADX:{" "}
                 {analysis.adxValue == null
                   ? "tidak tersedia"
-                  : `${analysis.adxValue.toFixed(2)} / ambang ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
+                  : `${analysis.adxValue.toFixed(2)} / ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
               </p>
               {entry.momentum_indicator === "RSI" &&
                 analysis.rsiValue != null && (
@@ -362,15 +368,34 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
               <p>
                 Support:{" "}
                 {analysis.keyLevels.support
-                  .map((value) => formatCurrency(value, entry.currency))
+                  .map((value) => formatMarketPrice(value, entry.currency))
                   .join(" · ")}
               </p>
               <p>
                 Resistance:{" "}
                 {analysis.keyLevels.resistance
-                  .map((value) => formatCurrency(value, entry.currency))
+                  .map((value) => formatMarketPrice(value, entry.currency))
                   .join(" · ")}
               </p>
+              {analysis.volumeProfile && (
+                <p className="sm:col-span-2">
+                  Volume Profile: VAL{" "}
+                  {formatMarketPrice(
+                    analysis.volumeProfile.val,
+                    entry.currency,
+                  )}{" "}
+                  · POC{" "}
+                  {formatMarketPrice(
+                    analysis.volumeProfile.poc,
+                    entry.currency,
+                  )}{" "}
+                  · VAH{" "}
+                  {formatMarketPrice(
+                    analysis.volumeProfile.vah,
+                    entry.currency,
+                  )}
+                </p>
+              )}
               <p className="sm:col-span-2">
                 Indikator: {entry.trend_indicator} · {entry.momentum_indicator}{" "}
                 · {entry.volume_indicator}
@@ -518,9 +543,7 @@ export function AIAnalysisHistory({
                         : `${metric.winRate.toFixed(2)}%`}
                     </p>
                     <p className="text-[11px] text-muted-foreground">
-                      {metric.successfulCount} berhasil · {metric.failureCount}{" "}
-                      gagal · {metric.evaluatedCount}/
-                      {AI_ANALYSIS_EVALUATION_LIMIT} sampel
+                      {metric.evaluatedCount} sampel telah diuji
                     </p>
                   </div>
                 </button>

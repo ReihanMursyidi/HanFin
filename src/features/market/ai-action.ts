@@ -96,7 +96,7 @@ export async function analyzeMarketWithAI(
             },
             atrValue: context.convertedAtrValue,
             riskParameters: {
-              atrMultiplier: context.atrMultiplier,
+              atrMode: "1.0x",
               riskRewardRatio: context.riskRewardRatio,
             },
             stopMethod: analysisResult.stopMethod,

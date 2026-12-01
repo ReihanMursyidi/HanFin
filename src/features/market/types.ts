@@ -95,7 +95,7 @@ export type TrendIndicator = (typeof TREND_INDICATORS)[number];
 export const MOMENTUM_INDICATORS = ["RSI", "MACD", "STOCHASTIC"] as const;
 export type MomentumIndicator = (typeof MOMENTUM_INDICATORS)[number];
 
-export const VOLUME_INDICATORS = ["OBV", "VWAP", "VOLUME_PROFILE"] as const;
+export const VOLUME_INDICATORS = ["OBV", "VWAP"] as const;
 export type VolumeIndicator = (typeof VOLUME_INDICATORS)[number];
 
 export interface AIAnalysisRequest {
@@ -105,6 +105,13 @@ export interface AIAnalysisRequest {
   trend_indicator: TrendIndicator;
   momentum_indicator: MomentumIndicator;
   volume_indicator: VolumeIndicator;
+}
+
+export interface VolumeProfileResult {
+  poc: number;
+  vah: number;
+  val: number;
+  totalVolume: number;
 }
 
 export interface AIAnalysisResponse {
@@ -146,6 +153,7 @@ export interface AIAnalysisResponse {
   trendAnalysis: string;
   momentumAnalysis: string;
   volumeAnalysis: string;
+  volumeProfile?: VolumeProfileResult | null;
   keyLevels: {
     support: number[];
     resistance: number[];
@@ -167,7 +175,6 @@ export const AI_ANALYSIS_FEEDBACK = [
   "failure",
   "inconclusive",
 ] as const;
-export const AI_ANALYSIS_EVALUATION_LIMIT = 150;
 export type AIAnalysisFeedback = (typeof AI_ANALYSIS_FEEDBACK)[number];
 
 export interface AIAnalysisHistoryEntry {

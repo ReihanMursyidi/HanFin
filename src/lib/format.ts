@@ -30,6 +30,28 @@ export function formatCurrency(
   }).format(amount);
 }
 
+export function formatMarketPrice(
+  amount: number,
+  currency: Currency = "IDR",
+): string {
+  if (currency === "IDR") return formatCurrency(amount, currency);
+
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 4,
+  }).format(amount);
+}
+
+export function formatCurrencyWithTrailingSymbol(
+  amount: number,
+  currency: Currency = "IDR",
+): string {
+  const symbol = currency === "IDR" ? "Rp" : "$";
+  return `${formatCurrency(amount, currency).replace(symbol, "").trim()} (${symbol})`;
+}
+
 // Format angka menjadi mata uang Rupiah (IDR)
 export function convertToIDR(amount: number): string {
   return formatCurrency(amount, "IDR");

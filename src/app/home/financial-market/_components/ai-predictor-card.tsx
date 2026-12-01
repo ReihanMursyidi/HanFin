@@ -29,7 +29,10 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
-import { formatCurrency } from "@/lib/format";
+import {
+  formatCurrencyWithTrailingSymbol,
+  formatMarketPrice,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type {
@@ -344,7 +347,6 @@ export function AiPredictorCard({
               <SelectContent>
                 <SelectItem value="OBV">OBV</SelectItem>
                 <SelectItem value="VWAP">VWAP</SelectItem>
-                <SelectItem value="VOLUME_PROFILE">Vol Profile</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -392,7 +394,10 @@ export function AiPredictorCard({
               <span className="font-semibold">
                 {analysis.atrValue === null
                   ? "Tidak tersedia"
-                  : formatCurrency(analysis.atrValue, currency)}
+                  : formatCurrencyWithTrailingSymbol(
+                      analysis.atrValue,
+                      currency,
+                    )}
               </span>
             </div>
 
@@ -406,7 +411,7 @@ export function AiPredictorCard({
                       <span>Entry</span>
                     </span>
                     <p className="font-bold text-[11px] sm:text-xs text-foreground truncate">
-                      {formatCurrency(
+                      {formatMarketPrice(
                         analysis.targetPrices.entryPrice,
                         currency,
                       )}
@@ -419,7 +424,7 @@ export function AiPredictorCard({
                       <span>Target</span>
                     </span>
                     <p className="font-bold text-[11px] sm:text-xs text-foreground truncate">
-                      {formatCurrency(
+                      {formatMarketPrice(
                         analysis.targetPrices.takeProfit,
                         currency,
                       )}
@@ -432,7 +437,10 @@ export function AiPredictorCard({
                       <span>Stop Loss</span>
                     </span>
                     <p className="font-bold text-[11px] sm:text-xs text-rose-500 truncate">
-                      {formatCurrency(analysis.targetPrices.stopLoss, currency)}
+                      {formatMarketPrice(
+                        analysis.targetPrices.stopLoss,
+                        currency,
+                      )}
                     </p>
                   </div>
                 </div>
@@ -472,13 +480,13 @@ export function AiPredictorCard({
                   Harga terakhir:{" "}
                   {analysis.lastClose == null
                     ? "-"
-                    : formatCurrency(analysis.lastClose, currency)}
+                    : formatMarketPrice(analysis.lastClose, currency)}
                 </li>
                 <li>
                   ADX:{" "}
                   {analysis.adxValue == null
                     ? "tidak tersedia"
-                    : `${analysis.adxValue.toFixed(2)} / ambang ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
+                    : `${analysis.adxValue.toFixed(2)} / ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
                 </li>
                 {analyzedParams &&
                   momentum === "RSI" &&
@@ -511,14 +519,15 @@ export function AiPredictorCard({
               <div className="pt-2 border-t space-y-1.5">
                 <span className="text-[10px] font-semibold text-muted-foreground uppercase flex items-center gap-1">
                   <Layers className="size-3 text-primary shrink-0" />
-                  Key Levels Terdekat
+                  Key Levels &amp; Volume Profile
                 </span>
+
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] bg-muted/30 p-2.5 rounded-md">
                   <div className="truncate">
                     <span className="text-muted-foreground">Support: </span>
                     <span className="font-semibold text-emerald-500">
                       {analysis.keyLevels.support
-                        .map((val) => formatCurrency(val, currency))
+                        .map((val) => formatMarketPrice(val, currency))
                         .join(" | ")}
                     </span>
                   </div>
@@ -526,11 +535,77 @@ export function AiPredictorCard({
                     <span className="text-muted-foreground">Resistance: </span>
                     <span className="font-semibold text-rose-500">
                       {analysis.keyLevels.resistance
-                        .map((val) => formatCurrency(val, currency))
+                        .map((val) => formatMarketPrice(val, currency))
                         .join(" | ")}
                     </span>
                   </div>
                 </div>
+
+                {analysis.volumeProfile &&
+                  analysis.volumeProfile.totalVolume > 0 && (
+                    <div className="grid grid-cols-3 gap-1.5 text-center bg-muted/20 p-2 rounded-md border border-border/50 text-[11px]">
+                      <div className="min-w-0">
+                        <span
+                          title="Value Area Low (batas bawah area volume utama)"
+                          className="text-[10px] text-muted-foreground block"
+                        >
+                          VAL
+                        </span>
+                        <span
+                          title={formatMarketPrice(
+                            analysis.volumeProfile.val,
+                            currency,
+                          )}
+                          className="font-semibold tabular-nums truncate block"
+                        >
+                          {formatMarketPrice(
+                            analysis.volumeProfile.val,
+                            currency,
+                          )}
+                        </span>
+                      </div>
+                      <div className="min-w-0 border-x border-border/50 px-1">
+                        <span
+                          title="Point of Control (level harga dengan volume terbesar)"
+                          className="text-[10px] text-muted-foreground block"
+                        >
+                          POC
+                        </span>
+                        <span
+                          title={formatMarketPrice(
+                            analysis.volumeProfile.poc,
+                            currency,
+                          )}
+                          className="font-semibold tabular-nums text-primary truncate block"
+                        >
+                          {formatMarketPrice(
+                            analysis.volumeProfile.poc,
+                            currency,
+                          )}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span
+                          title="Value Area High (batas atas area volume utama)"
+                          className="text-[10px] text-muted-foreground block"
+                        >
+                          VAH
+                        </span>
+                        <span
+                          title={formatMarketPrice(
+                            analysis.volumeProfile.vah,
+                            currency,
+                          )}
+                          className="font-semibold tabular-nums truncate block"
+                        >
+                          {formatMarketPrice(
+                            analysis.volumeProfile.vah,
+                            currency,
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  )}
               </div>
             )}
           </div>
