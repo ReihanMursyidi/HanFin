@@ -10,6 +10,16 @@ export type OptimalEntryMethod =
   | "invest"
   | "investing";
 export type OptimalEntryDirection = "LONG" | "SHORT";
+export type ProximityToSRValidation =
+  | {
+      isValid: true;
+      distToSupport: number;
+      distToResistance: number;
+    }
+  | {
+      isValid: false;
+      reason: string;
+    };
 export type OptimalEntryResult = {
   orderType: "MARKET" | "LIMIT";
   recommendedEntry: number;
@@ -34,6 +44,19 @@ export type OptimalEntryFromSLResult =
       newRiskDistance: number;
     };
 
+export type RiskTargetsAtEntryResult =
+  | {
+      status: "REJECTED";
+    }
+  | {
+      orderType: "MARKET" | "LIMIT";
+      recommendedEntry: number;
+      stopLossPrice: number;
+      takeProfitPrice: number;
+      slDistancePercent: number;
+      newRiskDistance: number;
+    };
+
 function roundPrice(value: number): number {
   return Number(value.toFixed(4));
 }
@@ -47,6 +70,43 @@ function getDecimalPlaces(value: number): number {
 
 function roundToPricePrecision(value: number, decimalPlaces: number): number {
   return Number(value.toFixed(decimalPlaces));
+}
+
+export function validateProximityToSR({
+  direction,
+  recommendedEntry,
+  val,
+  vah,
+}: {
+  direction: OptimalEntryDirection;
+  recommendedEntry: number;
+  val: number;
+  vah: number;
+}): ProximityToSRValidation {
+  const distToSupport = Math.abs(recommendedEntry - val);
+  const distToResistance = Math.abs(vah - recommendedEntry);
+
+  if (direction === "LONG") {
+    if (recommendedEntry > val && distToSupport < distToResistance) {
+      return { isValid: true, distToSupport, distToResistance };
+    }
+
+    return {
+      isValid: false,
+      reason:
+        "Entry LONG ditolak karena posisi lebih dekat ke Resistance atau berada di bawah Support.",
+    };
+  }
+
+  if (recommendedEntry < vah && distToResistance < distToSupport) {
+    return { isValid: true, distToSupport, distToResistance };
+  }
+
+  return {
+    isValid: false,
+    reason:
+      "Entry SHORT ditolak karena posisi lebih dekat ke Support atau berada di atas Resistance.",
+  };
 }
 
 export function calculateOptimalEntryFromSL(
@@ -127,6 +187,70 @@ export function calculateOptimalEntryFromSL(
     takeProfitPrice,
     slDistancePercent,
     entryOffsetPercent,
+    newRiskDistance,
+  };
+}
+
+export function calculateRiskTargetsAtEntry(
+  entryPrice: number,
+  stopLossPrice: number,
+  direction: OptimalEntryDirection,
+  rrRatio: number,
+  orderType: "MARKET" | "LIMIT",
+): RiskTargetsAtEntryResult {
+  if (
+    !Number.isFinite(entryPrice) ||
+    entryPrice <= 0 ||
+    !Number.isFinite(stopLossPrice) ||
+    stopLossPrice <= 0 ||
+    !Number.isFinite(rrRatio) ||
+    rrRatio <= 0 ||
+    (direction !== "LONG" && direction !== "SHORT") ||
+    (direction === "LONG" && stopLossPrice >= entryPrice) ||
+    (direction === "SHORT" && stopLossPrice <= entryPrice)
+  ) {
+    return { status: "REJECTED" };
+  }
+
+  const decimalPlaces = getDecimalPlaces(entryPrice);
+  const recommendedEntry = roundToPricePrecision(entryPrice, decimalPlaces);
+  const roundedStopLossPrice = roundToPricePrecision(
+    stopLossPrice,
+    decimalPlaces,
+  );
+  const slDistancePercent =
+    (Math.abs(recommendedEntry - roundedStopLossPrice) / recommendedEntry) *
+    100;
+  const newRiskDistance = roundToPricePrecision(
+    Math.abs(recommendedEntry - roundedStopLossPrice),
+    decimalPlaces,
+  );
+  const takeProfitPrice = roundToPricePrecision(
+    direction === "LONG"
+      ? recommendedEntry + newRiskDistance * rrRatio
+      : recommendedEntry - newRiskDistance * rrRatio,
+    decimalPlaces,
+  );
+
+  if (
+    recommendedEntry <= 0 ||
+    !Number.isFinite(slDistancePercent) ||
+    !Number.isFinite(newRiskDistance) ||
+    newRiskDistance <= 0 ||
+    !Number.isFinite(takeProfitPrice) ||
+    takeProfitPrice <= 0 ||
+    (direction === "LONG" && takeProfitPrice <= recommendedEntry) ||
+    (direction === "SHORT" && takeProfitPrice >= recommendedEntry)
+  ) {
+    return { status: "REJECTED" };
+  }
+
+  return {
+    orderType,
+    recommendedEntry,
+    stopLossPrice: roundedStopLossPrice,
+    takeProfitPrice,
+    slDistancePercent,
     newRiskDistance,
   };
 }

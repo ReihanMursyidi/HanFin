@@ -488,7 +488,7 @@ export function AiPredictorCard({
                     : formatMarketPrice(analysis.lastClose, currency)}
                 </li>
                 <li>
-                  ADX:{" "}
+                  ADX ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
                   {analysis.adxValue == null
                     ? "tidak tersedia"
                     : `${analysis.adxValue.toFixed(2)} / ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
@@ -524,12 +524,15 @@ export function AiPredictorCard({
               <div className="pt-2 border-t space-y-1.5">
                 <span className="text-[10px] font-semibold text-muted-foreground uppercase flex items-center gap-1">
                   <Layers className="size-3 text-primary shrink-0" />
-                  Key Levels &amp; Volume Profile
+                  Key Levels &amp; Volume Profile (
+                  {analysis.anchorTimeframe ?? "Anchor"})
                 </span>
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] bg-muted/30 p-2.5 rounded-md">
                   <div className="truncate">
-                    <span className="text-muted-foreground">Support: </span>
+                    <span className="text-muted-foreground">
+                      Support ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                    </span>
                     <span className="font-semibold text-emerald-500">
                       {analysis.keyLevels.support
                         .map((val) => formatMarketPrice(val, currency))
@@ -537,7 +540,9 @@ export function AiPredictorCard({
                     </span>
                   </div>
                   <div className="truncate">
-                    <span className="text-muted-foreground">Resistance: </span>
+                    <span className="text-muted-foreground">
+                      Resistance ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                    </span>
                     <span className="font-semibold text-rose-500">
                       {analysis.keyLevels.resistance
                         .map((val) => formatMarketPrice(val, currency))

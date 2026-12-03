@@ -5,7 +5,11 @@ import {
   formatCurrencyWithTrailingSymbol,
   formatMarketPrice,
 } from "@/lib/format";
-import { calculateOptimalEntryFromSL } from "./optimal-entry";
+import {
+  calculateRiskTargetsAtEntry,
+  calculateOptimalEntryFromSL,
+  validateProximityToSR,
+} from "./optimal-entry";
 
 const STATIC_STOP_LOSS_PERCENTAGES = {
   scalping: 1,
@@ -114,7 +118,7 @@ export function buildAnalysisPrompt(
     - Execution Timeframe ${timeframe.execution}: sinyal lokal ${techData.consensusSignal}.
     - Skor konfluensi Execution: ${techData.bullishCount} bullish dan ${techData.bearishCount} bearish dari 3 indikator.
     - Suara entry 3-dari-4: Beli ${signalVotes.buy}/4, Jual ${signalVotes.sell}/4. Komponennya adalah tren Anchor yang searah, validasi momentum/reversal untuk arah tersebut, volume yang mendukung arah, dan ADX di atas ambang.
-    - Filter kekuatan tren ADX di Execution Timeframe: ADX(${techData.adx.period}) = ${techData.adx.value === null ? "tidak tersedia" : techData.adx.value.toFixed(2)}, ambang > ${techData.adx.threshold}. Filter ${techData.adx.isStrong ? "lolos" : "tidak lolos"}.
+    - Filter kekuatan tren ADX di Anchor Timeframe ${timeframe.anchor}: ADX(${anchorTechData.adx.period}) = ${anchorTechData.adx.value === null ? "tidak tersedia" : anchorTechData.adx.value.toFixed(2)}, ambang > ${anchorTechData.adx.threshold}. Filter ${anchorTechData.adx.isStrong ? "lolos" : "tidak lolos"}.
     - Indikator momentum yang dipilih: ${request.momentum_indicator}. Validasi momentum/reversal untuk Beli: ${signalVotes.momentumBuy ? "lolos" : "gagal"}; untuk Jual: ${signalVotes.momentumSell ? "lolos" : "gagal"}.
     - Status validasi multi-timeframe: **${signalStatus}**
     - Rekomendasi sistem yang wajib digunakan: **${systemRecommendation}**
@@ -134,9 +138,9 @@ export function buildAnalysisPrompt(
     - Nilai momentum Execution ${timeframe.execution} hanya dipakai untuk sinyal lokal dan konfirmasi reversal; jangan gunakan untuk menyimpulkan zona jenuh Anchor.
     - Nilai momentum Anchor ${timeframe.anchor} yang wajib dipakai untuk penilaian jenuh/pembalikan: ${request.momentum_indicator === "RSI" ? `RSI ${anchorTechData.rsi.value?.toFixed(2) ?? "tidak tersedia"}` : request.momentum_indicator === "MACD" ? `Histogram MACD ${anchorTechData.momentum.macdHistogram?.toFixed(4) ?? "tidak tersedia"}` : `Stochastic %K ${anchorTechData.momentum.stochK?.toFixed(2) ?? "tidak tersedia"}`}.
     - Volume (${techData.volume.name}): Sinyal ${techData.volume.signal}
-    - Volume Profile (POC / VAH / VAL): POC ${formatMarketPrice(convertedVolumeProfile.poc, currency)}, VAH ${formatMarketPrice(convertedVolumeProfile.vah, currency)}, VAL ${formatMarketPrice(convertedVolumeProfile.val, currency)} (acuan utama Support & Resistance)
-    - Support Execution terdekat: [${convertedSupport.map((value) => formatMarketPrice(value, currency)).join(", ")}]
-    - Resistance Execution terdekat: [${convertedResistance.map((value) => formatMarketPrice(value, currency)).join(", ")}]
+    - Volume Profile Anchor ${timeframe.anchor} (POC / VAH / VAL): POC ${formatMarketPrice(convertedVolumeProfile.poc, currency)}, VAH ${formatMarketPrice(convertedVolumeProfile.vah, currency)}, VAL ${formatMarketPrice(convertedVolumeProfile.val, currency)} (acuan utama Support & Resistance)
+    - Support Anchor terdekat: [${convertedSupport.map((value) => formatMarketPrice(value, currency)).join(", ")}]
+    - Resistance Anchor terdekat: [${convertedResistance.map((value) => formatMarketPrice(value, currency)).join(", ")}]
 
     Jika status approved, sistem menghitung level transaksi dengan metode trending. Jika status bukan approved, jangan berikan target transaksi.
     Saat menjelaskan istilah: tren utama adalah arah pergerakan yang lebih besar; timeframe eksekusi adalah rentang yang dipakai untuk mencari titik transaksi; support adalah area harga yang berpotensi menahan penurunan; resistance adalah area yang berpotensi menahan kenaikan; ATR menggambarkan besar-kecilnya gerakan harga. Gunakan penjelasan ini secara singkat hanya jika istilah tersebut disebut.
@@ -194,48 +198,75 @@ export function buildAnalysisResult(
         : isLong
           ? currentPrice - staticRiskDistance
           : currentPrice + staticRiskDistance;
-    const optimalEntry = calculateOptimalEntryFromSL(
-      currentPrice,
-      stopLossPrice,
-      isLong ? "LONG" : "SHORT",
-      context.riskRewardRatio,
-    );
+    const direction = isLong ? "LONG" : "SHORT";
+    const slowValue = context.convertedSlowValue;
+    const isMarketEntry =
+      slowValue !== null &&
+      (isLong ? currentPrice <= slowValue : currentPrice >= slowValue);
+    const entrySetup =
+      slowValue === null
+        ? calculateOptimalEntryFromSL(
+            currentPrice,
+            stopLossPrice,
+            direction,
+            context.riskRewardRatio,
+          )
+        : calculateRiskTargetsAtEntry(
+            isMarketEntry ? currentPrice : slowValue,
+            stopLossPrice,
+            direction,
+            context.riskRewardRatio,
+            isMarketEntry ? "MARKET" : "LIMIT",
+          );
 
-    if ("status" in optimalEntry) {
+    if ("status" in entrySetup) {
       recommendation = "Wait & See";
       signalStatus = "rejected_invalid_risk_setup";
       systemSummaryNotes.push(
         "Setup transaksi dibatalkan karena level risiko yang dihitung tidak valid.",
       );
     } else {
-      const {
-        recommendedEntry,
-        stopLossPrice,
-        takeProfitPrice,
-        newRiskDistance,
-      } = optimalEntry;
-      targetPrices = {
-        orderType: optimalEntry.orderType,
-        entryPrice: recommendedEntry,
-        stopLoss: stopLossPrice,
-        takeProfit: takeProfitPrice,
-        stopLossPercent: (newRiskDistance / recommendedEntry) * 100,
-        takeProfitPercent:
-          (Math.abs(takeProfitPrice - recommendedEntry) / recommendedEntry) *
-          100,
-      };
-      stopMethod = atrBuffer === null ? "static_percentage" : "atr";
-      if (atrBuffer === null) {
-        systemSummaryNotes.push(
-          "ATR belum tersedia, sehingga penggunaan level risiko darurat perlu diperhatikan.",
-        );
+      const proximityValidation = validateProximityToSR({
+        direction,
+        recommendedEntry: entrySetup.recommendedEntry,
+        val: context.convertedVolumeProfile.val,
+        vah: context.convertedVolumeProfile.vah,
+      });
+
+      if (!proximityValidation.isValid) {
+        recommendation = "Wait & See";
+        signalStatus = "rejected_invalid_risk_setup";
+        systemSummaryNotes.push(proximityValidation.reason);
+      } else {
+        const {
+          recommendedEntry,
+          stopLossPrice,
+          takeProfitPrice,
+          newRiskDistance,
+        } = entrySetup;
+        targetPrices = {
+          orderType: entrySetup.orderType,
+          entryPrice: recommendedEntry,
+          stopLoss: stopLossPrice,
+          takeProfit: takeProfitPrice,
+          stopLossPercent: (newRiskDistance / recommendedEntry) * 100,
+          takeProfitPercent:
+            (Math.abs(takeProfitPrice - recommendedEntry) / recommendedEntry) *
+            100,
+        };
+        stopMethod = atrBuffer === null ? "static_percentage" : "atr";
+        if (atrBuffer === null) {
+          systemSummaryNotes.push(
+            "ATR belum tersedia, sehingga penggunaan level risiko darurat perlu diperhatikan.",
+          );
+        }
       }
     }
   }
 
-  if (!context.techData.adx.isStrong) {
+  if (!context.anchorTechData.adx.isStrong) {
     systemSummaryNotes.push(
-      context.techData.adx.value === null
+      context.anchorTechData.adx.value === null
         ? "ADX belum tersedia untuk mengonfirmasi kekuatan tren."
         : "ADX belum cukup kuat untuk mengonfirmasi arah tren.",
     );
@@ -258,8 +289,8 @@ export function buildAnalysisResult(
     summary,
     atrValue: context.convertedAtrValue,
     lastClose: context.convertedLastClose,
-    adxValue: context.techData.adx.value,
-    adxThreshold: context.techData.adx.threshold,
+    adxValue: context.anchorTechData.adx.value,
+    adxThreshold: context.anchorTechData.adx.threshold,
     rsiValue:
       request.momentum_indicator === "RSI"
         ? context.anchorTechData.rsi.value

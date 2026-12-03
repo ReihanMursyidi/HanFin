@@ -91,9 +91,11 @@ export async function analyzeMarketWithAI(
             anchorIndicators: context.anchorTechData.trend,
             indicators: context.techData,
             adxFilter: {
-              ...context.techData.adx,
-              timeframe: context.timeframe.execution,
+              ...context.anchorTechData.adx,
+              timeframe: context.timeframe.anchor,
             },
+            anchorVolumeProfile: context.anchorTechData.volumeProfile,
+            anchorKeyLevels: context.anchorTechData.keyLevels,
             atrValue: context.convertedAtrValue,
             riskParameters: {
               atrMode: "1.0x",

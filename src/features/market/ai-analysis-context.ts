@@ -254,7 +254,7 @@ export async function prepareAnalysisContext(
     volumes,
     request.momentum_indicator,
   );
-  const adxVote = techData.adx.isStrong;
+  const adxVote = anchorTechData.adx.isStrong;
   const signalVotes = {
     buy:
       Number(anchorTechData.trend.signal === "Bullish") +
@@ -298,7 +298,10 @@ export async function prepareAnalysisContext(
     signalStatus = "wait_for_anchor_rsi_extreme";
   } else if (approvedDirection !== null) {
     signalStatus = "approved";
-  } else if (techData.adx.value === null || !techData.adx.isStrong) {
+  } else if (
+    anchorTechData.adx.value === null ||
+    !anchorTechData.adx.isStrong
+  ) {
     signalStatus = "wait_for_weak_adx";
   } else if (anchorTechData.trend.signal === "Neutral") {
     signalStatus = "wait_for_major_trend";
@@ -355,32 +358,32 @@ export async function prepareAnalysisContext(
   const convertedSlowValue = techData.trend.slowValue
     ? convertCurrency(techData.trend.slowValue, baseCurrency, currency, fxRate)
     : null;
-  const convertedSupport = techData.keyLevels.support.map((value) =>
+  const convertedSupport = anchorTechData.keyLevels.support.map((value) =>
     convertCurrency(value, baseCurrency, currency, fxRate),
   );
-  const convertedResistance = techData.keyLevels.resistance.map((value) =>
+  const convertedResistance = anchorTechData.keyLevels.resistance.map((value) =>
     convertCurrency(value, baseCurrency, currency, fxRate),
   );
   const convertedVolumeProfile = {
     poc: convertCurrency(
-      techData.volumeProfile.poc,
+      anchorTechData.volumeProfile.poc,
       baseCurrency,
       currency,
       fxRate,
     ),
     vah: convertCurrency(
-      techData.volumeProfile.vah,
+      anchorTechData.volumeProfile.vah,
       baseCurrency,
       currency,
       fxRate,
     ),
     val: convertCurrency(
-      techData.volumeProfile.val,
+      anchorTechData.volumeProfile.val,
       baseCurrency,
       currency,
       fxRate,
     ),
-    totalVolume: techData.volumeProfile.totalVolume,
+    totalVolume: anchorTechData.volumeProfile.totalVolume,
   };
   const anchorTrendMethod =
     anchorTechData.trend.name === "ADX"

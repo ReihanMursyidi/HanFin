@@ -394,7 +394,7 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
                   : formatMarketPrice(analysis.lastClose, entry.currency)}
               </p>
               <p>
-                ADX:{" "}
+                ADX ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
                 {analysis.adxValue == null
                   ? "tidak tersedia"
                   : `${analysis.adxValue.toFixed(2)} / ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
@@ -421,20 +421,20 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
                   </p>
                 )}
               <p>
-                Support:{" "}
+                Support ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
                 {analysis.keyLevels.support
                   .map((value) => formatMarketPrice(value, entry.currency))
                   .join(" · ")}
               </p>
               <p>
-                Resistance:{" "}
+                Resistance ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
                 {analysis.keyLevels.resistance
                   .map((value) => formatMarketPrice(value, entry.currency))
                   .join(" · ")}
               </p>
               {analysis.volumeProfile && (
                 <p className="sm:col-span-2">
-                  Volume Profile: VAL{" "}
+                  Volume Profile ({analysis.anchorTimeframe ?? "Anchor"}): VAL{" "}
                   {formatMarketPrice(
                     analysis.volumeProfile.val,
                     entry.currency,
