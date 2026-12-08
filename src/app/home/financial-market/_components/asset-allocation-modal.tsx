@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import {
   Dialog,
@@ -32,6 +34,7 @@ export function AssetAllocationModal({
   assets,
   currency,
 }: AssetAllocationModalProps) {
+  const [expandedAssetId, setExpandedAssetId] = useState<string | null>(null);
   const chartData = assets.map((a) => ({
     name: a.symbol,
     fullName: a.name,
@@ -128,40 +131,71 @@ export function AssetAllocationModal({
             </div>
 
             <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-              {chartData.map((item, index) => {
+              {assets.map((item, index) => {
+                const currentValue = item.current_value || 0;
                 const percentage =
                   totalPortfolioValue > 0
-                    ? ((item.value / totalPortfolioValue) * 100).toFixed(1)
+                    ? ((currentValue / totalPortfolioValue) * 100).toFixed(1)
                     : "0";
+                const isExpanded = expandedAssetId === item.id;
 
                 return (
                   <div
-                    key={item.name}
-                    className="flex items-center justify-between p-2.5 rounded-md border border-border/40 bg-muted/10 text-xs"
+                    key={item.id}
+                    className="overflow-hidden rounded-md border border-border/40 bg-muted/10 text-xs"
                   >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="size-2.5 rounded-full shrink-0"
-                        style={{
-                          backgroundColor:
-                            PASTEL_COLORS[index % PASTEL_COLORS.length],
-                        }}
-                      />
-                      <span className="font-semibold">{item.name}</span>
-                      <span className="text-[10px] text-muted-foreground">
-                        ({item.quantity} unit)
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() =>
+                        setExpandedAssetId(isExpanded ? null : item.id)
+                      }
+                      className="flex w-full items-center justify-between p-2.5 text-left hover:bg-muted/30"
+                    >
+                      <span className="flex items-center gap-2">
+                        <span
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor:
+                              PASTEL_COLORS[index % PASTEL_COLORS.length],
+                          }}
+                        />
+                        <span className="font-semibold">{item.symbol}</span>
+                        <span className="text-[10px] text-muted-foreground">
+                          ({item.total_quantity} unit)
+                        </span>
                       </span>
-                    </div>
-                    <div className="text-right flex items-center gap-3">
-                      <span className="font-medium text-muted-foreground">
-                        {currency === "IDR"
-                          ? convertToIDR(item.value)
-                          : `$${item.value.toLocaleString()}`}
+                      <span className="flex items-center gap-3">
+                        <span className="text-right font-medium text-muted-foreground">
+                          {currency === "IDR"
+                            ? convertToIDR(currentValue)
+                            : `$${currentValue.toLocaleString()}`}
+                        </span>
+                        <span className="w-12 text-right font-bold text-foreground">
+                          {percentage}%
+                        </span>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className={`size-3.5 text-muted-foreground transition-transform ${
+                            isExpanded ? "rotate-180" : ""
+                          }`}
+                        />
                       </span>
-                      <span className="font-bold text-foreground w-12 text-right">
-                        {percentage}%
-                      </span>
-                    </div>
+                    </button>
+                    {isExpanded && (
+                      <div className="flex items-center justify-between border-t border-border/40 px-2.5 py-2 text-[11px]">
+                        <span className="text-muted-foreground">
+                          Harga rata-rata pembelian
+                        </span>
+                        <span className="font-medium">
+                          {currency === "IDR"
+                            ? convertToIDR(item.avg_buy_price)
+                            : `$${item.avg_buy_price.toLocaleString("en-US", {
+                                maximumFractionDigits: 8,
+                              })}`}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}

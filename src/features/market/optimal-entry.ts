@@ -87,25 +87,25 @@ export function validateProximityToSR({
   const distToResistance = Math.abs(vah - recommendedEntry);
 
   if (direction === "LONG") {
-    if (recommendedEntry > val && distToSupport < distToResistance) {
+    if (distToSupport < distToResistance) {
       return { isValid: true, distToSupport, distToResistance };
     }
 
     return {
       isValid: false,
       reason:
-        "Entry LONG ditolak karena posisi lebih dekat ke Resistance atau berada di bawah Support.",
+        "Entry LONG ditolak karena posisi lebih dekat ke Resistance daripada Support.",
     };
   }
 
-  if (recommendedEntry < vah && distToResistance < distToSupport) {
+  if (distToResistance < distToSupport) {
     return { isValid: true, distToSupport, distToResistance };
   }
 
   return {
     isValid: false,
     reason:
-      "Entry SHORT ditolak karena posisi lebih dekat ke Support atau berada di atas Resistance.",
+      "Entry SHORT ditolak karena posisi lebih dekat ke Support daripada Resistance.",
   };
 }
 
