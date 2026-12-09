@@ -8,6 +8,8 @@ import {
   Target,
   Search,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ChevronsUpDown,
   ArrowDownCircle,
   ArrowUpCircle,
@@ -82,6 +84,9 @@ export function AiPredictorCard({
 
   const selectedAsset =
     assetList.find((a) => a.symbol === symbol) || assetList[0];
+  const selectedAssetIndex = assetList.findIndex(
+    (asset) => asset.symbol === selectedAsset.symbol,
+  );
 
   const [strategy, setStrategy] = useState<TradingStrategy>("swing_trading");
   const [trend, setTrend] = useState<TrendIndicator>("SMA");
@@ -104,6 +109,12 @@ export function AiPredictorCard({
       a.symbol.toLowerCase().includes(searchQuery.toLowerCase()) ||
       a.name.toLowerCase().includes(searchQuery.toLowerCase()),
   );
+
+  const handleAssetNavigation = (direction: -1 | 1) => {
+    const nextIndex =
+      (selectedAssetIndex + direction + assetList.length) % assetList.length;
+    setSymbol(assetList[nextIndex].symbol);
+  };
 
   const handleGenerate = async () => {
     setIsLoading(true);
@@ -171,74 +182,98 @@ export function AiPredictorCard({
             Dianalisa
           </label>
 
-          <Popover open={openSearch} onOpenChange={setOpenSearch}>
-            <PopoverTrigger asChild>
-              <Button
-                id="select-asset-predict"
-                variant="outline"
-                aria-expanded={openSearch}
-                aria-controls="asset-predict-popover-list"
-                className="justify-between w-full px-3 text-xs font-semibold h-9"
-              >
-                <span className="truncate">
-                  {selectedAsset
-                    ? `${selectedAsset.symbol} (${selectedAsset.name})`
-                    : "Cari Aset..."}
-                </span>
-                <ChevronsUpDown className="ml-2 opacity-50 size-3 shrink-0" />
-              </Button>
-            </PopoverTrigger>
-
-            <PopoverContent
-              id="asset-predict-popover-list"
-              className="w-(--radix-popover-trigger-width) min-w-70 p-2 overflow-hidden"
-              align="start"
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-lg"
+              aria-label="Aset sebelumnya"
+              title="Aset sebelumnya"
+              onClick={() => handleAssetNavigation(-1)}
             >
-              <div className="flex items-center px-2 pb-2 mb-2 border-b">
-                <Search className="mr-2 size-3.5 shrink-0 opacity-50" />
-                <Input
-                  placeholder="Ketik nama atau simbol aset..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="h-8 text-xs border-0 shadow-none focus-visible:ring-0"
-                />
-              </div>
-              <div className="space-y-1 overflow-y-auto max-h-48">
-                {filteredAssets.length === 0 ? (
-                  <p className="py-3 text-xs text-center text-muted-foreground">
-                    Aset tidak ditemukan.
-                  </p>
-                ) : (
-                  filteredAssets.map((asset) => (
-                    <button
-                      key={asset.symbol}
-                      type="button"
-                      onClick={() => {
-                        setSymbol(asset.symbol);
-                        setOpenSearch(false);
-                        setSearchQuery("");
-                      }}
-                      className={cn(
-                        "w-full text-left px-2 py-1.5 rounded-md text-xs flex items-center justify-between hover:bg-muted/50 transition-colors",
-                        symbol === asset.symbol &&
-                          "bg-primary/10 font-semibold text-primary",
-                      )}
-                    >
-                      <div className="pr-2 truncate">
-                        <span>{asset.symbol}</span>
-                        <span className="text-[10px] text-muted-foreground ml-1.5 truncate">
-                          {asset.name}
-                        </span>
-                      </div>
-                      {symbol === asset.symbol && (
-                        <Check className="size-3 text-primary shrink-0" />
-                      )}
-                    </button>
-                  ))
-                )}
-              </div>
-            </PopoverContent>
-          </Popover>
+              <ChevronLeft />
+            </Button>
+
+            <Popover open={openSearch} onOpenChange={setOpenSearch}>
+              <PopoverTrigger asChild>
+                <Button
+                  id="select-asset-predict"
+                  variant="outline"
+                  aria-expanded={openSearch}
+                  aria-controls="asset-predict-popover-list"
+                  className="flex-1 min-w-0 justify-between px-3 text-xs font-semibold h-9"
+                >
+                  <span className="truncate">
+                    {selectedAsset
+                      ? `${selectedAsset.symbol} (${selectedAsset.name})`
+                      : "Cari Aset..."}
+                  </span>
+                  <ChevronsUpDown className="ml-2 opacity-50 size-3 shrink-0" />
+                </Button>
+              </PopoverTrigger>
+
+              <PopoverContent
+                id="asset-predict-popover-list"
+                className="w-(--radix-popover-trigger-width) min-w-70 p-2 overflow-hidden"
+                align="start"
+              >
+                <div className="flex items-center px-2 pb-2 mb-2 border-b">
+                  <Search className="mr-2 size-3.5 shrink-0 opacity-50" />
+                  <Input
+                    placeholder="Ketik nama atau simbol aset..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="h-8 text-xs border-0 shadow-none focus-visible:ring-0"
+                  />
+                </div>
+                <div className="space-y-1 overflow-y-auto max-h-48">
+                  {filteredAssets.length === 0 ? (
+                    <p className="py-3 text-xs text-center text-muted-foreground">
+                      Aset tidak ditemukan.
+                    </p>
+                  ) : (
+                    filteredAssets.map((asset) => (
+                      <button
+                        key={asset.symbol}
+                        type="button"
+                        onClick={() => {
+                          setSymbol(asset.symbol);
+                          setOpenSearch(false);
+                          setSearchQuery("");
+                        }}
+                        className={cn(
+                          "w-full text-left px-2 py-1.5 rounded-md text-xs flex items-center justify-between hover:bg-muted/50 transition-colors",
+                          symbol === asset.symbol &&
+                            "bg-primary/10 font-semibold text-primary",
+                        )}
+                      >
+                        <div className="pr-2 truncate">
+                          <span>{asset.symbol}</span>
+                          <span className="text-[10px] text-muted-foreground ml-1.5 truncate">
+                            {asset.name}
+                          </span>
+                        </div>
+                        {symbol === asset.symbol && (
+                          <Check className="size-3 text-primary shrink-0" />
+                        )}
+                      </button>
+                    ))
+                  )}
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-lg"
+              aria-label="Aset berikutnya"
+              title="Aset berikutnya"
+              onClick={() => handleAssetNavigation(1)}
+            >
+              <ChevronRight />
+            </Button>
+          </div>
         </div>
 
         {/* Metode Trading */}
