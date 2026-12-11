@@ -1,10 +1,13 @@
 export {
+  analyzeAnchorDMI,
   calculateTechnicalIndicators,
   calculateVolumeProfile,
   getStrategyADXSettings,
   getStrategyTrendPeriods,
 } from "./technical-indicators";
 export type {
+  AnchorAnalysisMethod,
+  AnchorDMIResult,
   TechnicalAnalysisResult,
   TrendCalculationOptions,
 } from "./technical-indicators";

@@ -23,6 +23,131 @@ export interface TrendCalculationOptions {
   slowPeriod: number;
 }
 
+export type AnchorAnalysisMethod =
+  | "scalping"
+  | "day_trading"
+  | "swing"
+  | "invest";
+
+export type AnchorDMIResult =
+  | {
+      regime: "SIDEWAYS";
+      direction: null;
+      adx: number;
+      pdi: number;
+      mdi: number;
+      reason: string;
+    }
+  | {
+      regime: "TRENDING";
+      direction: "LONG" | "SHORT";
+      adx: number;
+      pdi: number;
+      mdi: number;
+      reason: string;
+    };
+
+const ANCHOR_ADX_SETTINGS: Record<
+  AnchorAnalysisMethod,
+  { period: number; threshold: number }
+> = {
+  scalping: { period: 7, threshold: 20 },
+  day_trading: { period: 14, threshold: 20 },
+  swing: { period: 14, threshold: 20 },
+  invest: { period: 20, threshold: 20 },
+};
+
+export function analyzeAnchorDMI(
+  method: AnchorAnalysisMethod,
+  ohlcvAnchor: Array<Pick<OHLCData, "high" | "low" | "close">>,
+): AnchorDMIResult {
+  const settings = ANCHOR_ADX_SETTINGS[method];
+  if (!settings) {
+    throw new Error(`Metode analisis tidak didukung: ${method}`);
+  }
+
+  const minimumCandles = settings.period * 2;
+  if (!Array.isArray(ohlcvAnchor) || ohlcvAnchor.length < minimumCandles) {
+    throw new Error(
+      `Minimal ${minimumCandles} candle diperlukan untuk menghitung ADX periode ${settings.period}.`,
+    );
+  }
+
+  if (
+    ohlcvAnchor.some(
+      (candle) =>
+        !candle ||
+        !Number.isFinite(candle.high) ||
+        !Number.isFinite(candle.low) ||
+        !Number.isFinite(candle.close),
+    )
+  ) {
+    throw new Error(
+      "Data OHLC anchor harus berisi nilai high, low, dan close yang valid.",
+    );
+  }
+
+  const adxResults = ADX.calculate({
+    high: ohlcvAnchor.map((candle) => candle.high),
+    low: ohlcvAnchor.map((candle) => candle.low),
+    close: ohlcvAnchor.map((candle) => candle.close),
+    period: settings.period,
+  });
+  const latest = adxResults[adxResults.length - 1];
+
+  if (
+    !latest ||
+    !Number.isFinite(latest.adx) ||
+    !Number.isFinite(latest.pdi) ||
+    !Number.isFinite(latest.mdi)
+  ) {
+    throw new Error("Nilai ADX dan DMI tidak tersedia untuk data OHLC anchor.");
+  }
+
+  const { adx, pdi, mdi } = latest;
+  if (adx < settings.threshold) {
+    return {
+      regime: "SIDEWAYS",
+      direction: null,
+      adx,
+      pdi,
+      mdi,
+      reason: "ADX di bawah threshold, pasar sideways",
+    };
+  }
+
+  if (Math.abs(pdi - mdi) < 5) {
+    return {
+      regime: "SIDEWAYS",
+      direction: null,
+      adx,
+      pdi,
+      mdi,
+      reason: "Selisih +DI dan -DI terlalu tipis, arah tren belum dominan",
+    };
+  }
+
+  if (pdi > mdi) {
+    return {
+      regime: "TRENDING",
+      direction: "LONG",
+      adx,
+      pdi,
+      mdi,
+      reason: "Tren Bullish terkonfirmasi (+DI dominan)",
+    };
+  }
+
+  return {
+    regime: "TRENDING",
+    direction: "SHORT",
+    adx,
+    pdi,
+    mdi,
+    reason: "Tren Bearish terkonfirmasi (-DI dominan)",
+  };
+}
+
 export function calculateVolumeProfile(
   ohlcvExecution: OHLCData[],
   rows: number = 60,
