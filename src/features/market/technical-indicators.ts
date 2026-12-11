@@ -24,10 +24,7 @@ export interface TrendCalculationOptions {
 }
 
 export type AnchorAnalysisMethod =
-  | "scalping"
-  | "day_trading"
-  | "swing"
-  | "invest";
+  "scalping" | "day_trading" | "swing" | "invest";
 
 export type AnchorDMIResult =
   | {
@@ -271,6 +268,8 @@ export interface TechnicalAnalysisResult {
     period: number;
     threshold: number;
     value: number | null;
+    pdi: number | null;
+    mdi: number | null;
     isStrong: boolean;
   };
   bullishCount: number;
@@ -349,9 +348,13 @@ export function calculateTechnicalIndicators(
   });
   const lastAdx = adxResult[adxResult.length - 1];
   const adxValue = lastAdx && Number.isFinite(lastAdx.adx) ? lastAdx.adx : null;
+  const pdiValue = lastAdx && Number.isFinite(lastAdx.pdi) ? lastAdx.pdi : null;
+  const mdiValue = lastAdx && Number.isFinite(lastAdx.mdi) ? lastAdx.mdi : null;
   const adx = {
     ...adxSettings,
     value: adxValue,
+    pdi: pdiValue,
+    mdi: mdiValue,
     isStrong: adxValue !== null && adxValue > adxSettings.threshold,
   };
 

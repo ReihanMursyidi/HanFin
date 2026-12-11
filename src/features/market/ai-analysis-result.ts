@@ -18,54 +18,6 @@ const STATIC_STOP_LOSS_PERCENTAGES = {
   investing: 10,
 } as const;
 
-function formatSummaryParagraphs(
-  aiSummary: string,
-  systemNotes: string[],
-): string {
-  const normalizedBase = aiSummary
-    .replace(/Sistem memilih Wait & See[.!]?/gi, "")
-    .replace(/sistem memilih Wait & See[.!]?/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-  const paragraphs = normalizedBase
-    .split(/\n{2,}/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean);
-
-  if (paragraphs.length === 1) {
-    const sentences = paragraphs[0].match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g);
-    if (sentences && sentences.length >= 3) {
-      const cleanedSentences = sentences
-        .map((sentence) => sentence.trim())
-        .filter(Boolean);
-      const midpoint = Math.ceil(cleanedSentences.length / 2);
-      paragraphs.splice(
-        0,
-        1,
-        cleanedSentences.slice(0, midpoint).join(" "),
-        cleanedSentences.slice(midpoint).join(" "),
-      );
-    }
-  }
-
-  if (paragraphs.length === 0 && aiSummary.trim()) {
-    paragraphs.push(aiSummary.trim());
-  }
-
-  const uniqueNotes = [
-    ...new Set(systemNotes.map((note) => note.trim()).filter(Boolean)),
-  ];
-  if (uniqueNotes.length > 0) {
-    paragraphs.push(uniqueNotes.join(" "));
-  }
-
-  return paragraphs
-    .map((paragraph) => paragraph.replace(/\s+\./g, ".").trim())
-    .join("\n\n");
-}
-
 export function buildAnalysisPrompt(
   request: AIAnalysisRequest,
   currency: Currency,
@@ -114,11 +66,13 @@ export function buildAnalysisPrompt(
 
     KONDISI SINYAL TEKNIKAL:
     - Anchor Timeframe ${timeframe.anchor}: tren ${anchorTechData.trend.signal} memakai ${anchorTrendMethod}.
+    - Nilai tren Anchor ${timeframe.anchor}: Fast ${context.convertedAnchorFastValue === null ? "-" : formatMarketPrice(context.convertedAnchorFastValue, currency)}, Slow ${context.convertedAnchorSlowValue === null ? "-" : formatMarketPrice(context.convertedAnchorSlowValue, currency)}.
     - ${anchorMomentumGuidance}
     - Execution Timeframe ${timeframe.execution}: sinyal lokal ${techData.consensusSignal}.
     - Skor konfluensi Execution: ${techData.bullishCount} bullish dan ${techData.bearishCount} bearish dari 3 indikator.
     - Suara entry 3-dari-4: Beli ${signalVotes.buy}/4, Jual ${signalVotes.sell}/4. Komponennya adalah tren Anchor yang searah, validasi momentum/reversal untuk arah tersebut, volume yang mendukung arah, dan ADX di atas ambang.
     - Filter kekuatan tren ADX di Anchor Timeframe ${timeframe.anchor}: ADX(${anchorTechData.adx.period}) = ${anchorTechData.adx.value === null ? "tidak tersedia" : anchorTechData.adx.value.toFixed(2)}, ambang > ${anchorTechData.adx.threshold}. Filter ${anchorTechData.adx.isStrong ? "lolos" : "tidak lolos"}.
+    - Arah DMI Anchor Timeframe ${timeframe.anchor}: +DI ${anchorTechData.adx.pdi?.toFixed(2) ?? "tidak tersedia"}, -DI ${anchorTechData.adx.mdi?.toFixed(2) ?? "tidak tersedia"}.
     - Indikator momentum yang dipilih: ${request.momentum_indicator}. Validasi momentum/reversal untuk Beli: ${signalVotes.momentumBuy ? "lolos" : "gagal"}; untuk Jual: ${signalVotes.momentumSell ? "lolos" : "gagal"}.
     - Status validasi multi-timeframe: **${signalStatus}**
     - Rekomendasi sistem yang wajib digunakan: **${systemRecommendation}**
@@ -137,7 +91,7 @@ export function buildAnalysisPrompt(
     - Trend Execution (${techData.trend.name}): ${techData.trend.signal}, Fast ${convertedFastValue === null ? "-" : formatMarketPrice(convertedFastValue, currency)}, Slow ${convertedSlowValue === null ? "-" : formatMarketPrice(convertedSlowValue, currency)}.
     - Nilai momentum Execution ${timeframe.execution} hanya dipakai untuk sinyal lokal dan konfirmasi reversal; jangan gunakan untuk menyimpulkan zona jenuh Anchor.
     - Nilai momentum Anchor ${timeframe.anchor} yang wajib dipakai untuk penilaian jenuh/pembalikan: ${request.momentum_indicator === "RSI" ? `RSI ${anchorTechData.rsi.value?.toFixed(2) ?? "tidak tersedia"}` : request.momentum_indicator === "MACD" ? `Histogram MACD ${anchorTechData.momentum.macdHistogram?.toFixed(4) ?? "tidak tersedia"}` : `Stochastic %K ${anchorTechData.momentum.stochK?.toFixed(2) ?? "tidak tersedia"}`}.
-    - Volume (${techData.volume.name}): Sinyal ${techData.volume.signal}
+    - Volume (${techData.volume.name}): Sinyal ${techData.volume.signal}${context.convertedVwapValue === null ? "" : `, VWAP ${formatMarketPrice(context.convertedVwapValue, currency)}`}
     - Volume Profile Anchor ${timeframe.anchor} (POC / VAH / VAL): POC ${formatMarketPrice(convertedVolumeProfile.poc, currency)}, VAH ${formatMarketPrice(convertedVolumeProfile.vah, currency)}, VAL ${formatMarketPrice(convertedVolumeProfile.val, currency)} (acuan utama Support & Resistance)
     - Support Anchor terdekat: [${convertedSupport.map((value) => formatMarketPrice(value, currency)).join(", ")}]
     - Resistance Anchor terdekat: [${convertedResistance.map((value) => formatMarketPrice(value, currency)).join(", ")}]
@@ -147,7 +101,7 @@ export function buildAnalysisPrompt(
 
     Berikan JSON murni sesuai skema:
     {
-      "summary": "Bentuk ringkasan dalam 2-3 paragraf singkat. Jangan menyebut angka harga, persentase, ATR, ADX, RSI, atau level support/resistance; angka akan ditampilkan di Detail Analisis. Jelaskan kondisi pasar dan alasan keputusan secara naratif. Jangan mengulang frasa 'Sistem memilih Wait & See'. Pisahkan tiap paragraf dengan dua baris baru.",
+      "recommendationReason": "Maksimal 2 kalimat singkat. Jelaskan alasan rekomendasi sistem berdasarkan sinyal dan angka yang tersedia. Untuk Beli sebut LONG, untuk Jual sebut SHORT; jika Wait & See, sebutkan filter utama yang belum lolos. Jangan mengarang data atau mengubah rekomendasi sistem.",
       "recommendation": "Beli" | "Jual" | "Tahan" | "Wait & See",
       "riskLevel": "Sangat Rendah" | "Rendah" | "Sedang" | "Tinggi" | "Sangat Tinggi",
       "trendAnalysis": "Maksimal 2 kalimat sederhana tentang arah tren utama dan arah harga pada timeframe eksekusi. Jelaskan istilah yang digunakan.",
@@ -170,8 +124,8 @@ export function buildAnalysisResult(
   let signalStatus = context.signalStatus;
   let targetPrices: AIAnalysisResponse["targetPrices"];
   let stopMethod: AIAnalysisResponse["stopMethod"];
-  let summary = aiResponse.summary;
-  const systemSummaryNotes: string[] = [];
+  let recommendationReason = aiResponse.recommendationReason;
+  const systemRecommendationNotes: string[] = [];
   const isLong = recommendation === "Beli";
   const isShort = recommendation === "Jual";
 
@@ -222,7 +176,7 @@ export function buildAnalysisResult(
     if ("status" in entrySetup) {
       recommendation = "Wait & See";
       signalStatus = "rejected_invalid_risk_setup";
-      systemSummaryNotes.push(
+      systemRecommendationNotes.push(
         "Setup transaksi dibatalkan karena level risiko yang dihitung tidak valid.",
       );
     } else {
@@ -236,7 +190,7 @@ export function buildAnalysisResult(
       if (!proximityValidation.isValid) {
         recommendation = "Wait & See";
         signalStatus = "rejected_invalid_risk_setup";
-        systemSummaryNotes.push(proximityValidation.reason);
+        systemRecommendationNotes.push(proximityValidation.reason);
       } else {
         const {
           recommendedEntry,
@@ -256,7 +210,7 @@ export function buildAnalysisResult(
         };
         stopMethod = atrBuffer === null ? "static_percentage" : "atr";
         if (atrBuffer === null) {
-          systemSummaryNotes.push(
+          systemRecommendationNotes.push(
             "ATR belum tersedia, sehingga penggunaan level risiko darurat perlu diperhatikan.",
           );
         }
@@ -265,32 +219,45 @@ export function buildAnalysisResult(
   }
 
   if (!context.anchorTechData.adx.isStrong) {
-    systemSummaryNotes.push(
+    systemRecommendationNotes.push(
       context.anchorTechData.adx.value === null
         ? "ADX belum tersedia untuk mengonfirmasi kekuatan tren."
         : "ADX belum cukup kuat untuk mengonfirmasi arah tren.",
     );
   }
   if (context.momentumValidation && !context.momentumValidation.isValid) {
-    systemSummaryNotes.push(
+    systemRecommendationNotes.push(
       `Indikator ${request.momentum_indicator} belum mengonfirmasi momentum yang konsisten.`,
     );
   }
   if (context.anchorRsiBlockReason !== null) {
-    systemSummaryNotes.push(
+    systemRecommendationNotes.push(
       "RSI pada timeframe utama berada di zona ekstrem yang menahan sinyal transaksi.",
     );
   }
-  summary = formatSummaryParagraphs(summary, systemSummaryNotes);
+  const uniqueSystemNotes = [
+    ...new Set(
+      systemRecommendationNotes.map((note) => note.trim()).filter(Boolean),
+    ),
+  ];
+  if (recommendation !== context.systemRecommendation) {
+    const canceledDirection =
+      context.systemRecommendation === "Beli" ? "LONG" : "SHORT";
+    recommendationReason = `Sinyal ${canceledDirection} dibatalkan oleh validasi risiko. ${uniqueSystemNotes.join(" ")} Alasan sinyal awal: ${recommendationReason}`;
+  } else if (uniqueSystemNotes.length > 0) {
+    recommendationReason = `${recommendationReason} ${uniqueSystemNotes.join(" ")}`;
+  }
 
   return {
     ...aiResponse,
     recommendation,
-    summary,
+    recommendationReason,
     atrValue: context.convertedAtrValue,
     lastClose: context.convertedLastClose,
     adxValue: context.anchorTechData.adx.value,
     adxThreshold: context.anchorTechData.adx.threshold,
+    pdiValue: context.anchorTechData.adx.pdi,
+    mdiValue: context.anchorTechData.adx.mdi,
     rsiValue:
       request.momentum_indicator === "RSI"
         ? context.anchorTechData.rsi.value
@@ -305,6 +272,11 @@ export function buildAnalysisResult(
         : null,
     fastValue: context.convertedFastValue,
     slowValue: context.convertedSlowValue,
+    anchorFastValue: context.convertedAnchorFastValue,
+    anchorSlowValue: context.convertedAnchorSlowValue,
+    vwapValue: context.convertedVwapValue,
+    buyVotes: context.signalVotes.buy,
+    sellVotes: context.signalVotes.sell,
     signalStatus,
     anchorTrend: context.anchorTechData.trend.signal,
     anchorTrendMethod: context.anchorTrendMethod,

@@ -77,7 +77,7 @@ export async function analyzeMarketWithAI(
           volume_indicator: request.volume_indicator,
           recommendation: analysisResult.recommendation,
           risk_level: analysisResult.riskLevel,
-          summary: analysisResult.summary,
+          summary: analysisResult.recommendationReason,
           analysis_result: analysisResult,
           technical_snapshot: {
             request: {

@@ -317,13 +317,9 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="space-y-2 text-sm leading-relaxed">
-          {entry.summary
-            .split(/\n{2,}|\n/)
-            .filter((paragraph) => paragraph.trim())
-            .map((paragraph, index) => (
-              <p key={index}>{paragraph.trim()}</p>
-            ))}
+        <div className="space-y-1 rounded-md bg-muted/30 p-3 text-sm leading-relaxed">
+          <p className="text-xs font-semibold">Alasan rekomendasi</p>
+          <p>{analysis.recommendationReason}</p>
         </div>
 
         <div className="grid grid-cols-2 gap-2 rounded-md bg-muted/30 p-3 text-xs sm:grid-cols-4">
@@ -398,6 +394,37 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
                 {analysis.adxValue == null
                   ? "tidak tersedia"
                   : `${analysis.adxValue.toFixed(2)} / ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
+                {" · "}+DI {analysis.pdiValue?.toFixed(2) ?? "-"} · -DI{" "}
+                {analysis.mdiValue?.toFixed(2) ?? "-"}
+              </p>
+              <p>
+                Fast / slow ({analysis.executionTimeframe ?? "Execution"}):{" "}
+                {analysis.fastValue == null
+                  ? "-"
+                  : formatMarketPrice(analysis.fastValue, entry.currency)}{" "}
+                /{" "}
+                {analysis.slowValue == null
+                  ? "-"
+                  : formatMarketPrice(analysis.slowValue, entry.currency)}
+              </p>
+              {analysis.anchorFastValue != null &&
+                analysis.anchorSlowValue != null && (
+                  <p>
+                    Tren Anchor {analysis.anchorTrendMethod}:{" "}
+                    {formatMarketPrice(
+                      analysis.anchorFastValue,
+                      entry.currency,
+                    )}{" "}
+                    /{" "}
+                    {formatMarketPrice(
+                      analysis.anchorSlowValue,
+                      entry.currency,
+                    )}
+                  </p>
+                )}
+              <p>
+                Suara sinyal: LONG {analysis.buyVotes ?? "-"} / 4 · SHORT{" "}
+                {analysis.sellVotes ?? "-"} / 4
               </p>
               {entry.momentum_indicator === "RSI" &&
                 analysis.rsiValue != null && (
@@ -418,6 +445,13 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
                   <p>
                     Stochastic %K ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
                     {analysis.stochK.toFixed(2)}
+                  </p>
+                )}
+              {entry.volume_indicator === "VWAP" &&
+                analysis.vwapValue != null && (
+                  <p>
+                    VWAP ({analysis.executionTimeframe ?? "Execution"}):{" "}
+                    {formatMarketPrice(analysis.vwapValue, entry.currency)}
                   </p>
                 )}
               <p>
@@ -448,7 +482,9 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
                   {formatMarketPrice(
                     analysis.volumeProfile.vah,
                     entry.currency,
-                  )}
+                  )}{" "}
+                  · Total volume{" "}
+                  {analysis.volumeProfile.totalVolume.toLocaleString("id-ID")}
                 </p>
               )}
               <p className="sm:col-span-2">

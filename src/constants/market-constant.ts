@@ -348,7 +348,7 @@ export const aiAnalysisRequestSchema = z.object({
 
 // Schema Response AI Analysis (Parsing Aman dari Gemini)
 export const aiAnalysisResponseSchema = z.object({
-  summary: z.string(),
+  recommendationReason: z.string().min(1),
   recommendation: z.enum(["Beli", "Jual", "Tahan", "Wait & See"]),
   atrValue: z.number().nullable().optional(),
   lastClose: z.number().nullable().optional(),

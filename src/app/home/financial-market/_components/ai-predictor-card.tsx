@@ -102,6 +102,9 @@ export function AiPredictorCard({
   const [analyzedParams, setAnalyzedParams] = useState<{
     symbol: string;
     strategy: TradingStrategy;
+    trend: TrendIndicator;
+    momentum: MomentumIndicator;
+    volume: VolumeIndicator;
   } | null>(null);
 
   const filteredAssets = assetList.filter(
@@ -148,7 +151,7 @@ export function AiPredictorCard({
       }
 
       setAnalysis(result.data);
-      setAnalyzedParams({ symbol, strategy });
+      setAnalyzedParams({ symbol, strategy, trend, momentum, volume });
     } catch (err) {
       console.error("Gagal menjalankan AI Predictor:", err);
       toast.error("Analisis AI gagal diproses. Silakan coba kembali.");
@@ -424,18 +427,6 @@ export function AiPredictorCard({
               </div>
             </div>
 
-            <div className="flex items-center justify-between rounded-md bg-muted/30 px-2.5 py-2 text-[11px]">
-              <span className="text-muted-foreground">ATR (14 RMA)</span>
-              <span className="font-semibold">
-                {analysis.atrValue === null
-                  ? "Tidak tersedia"
-                  : formatCurrencyWithTrailingSymbol(
-                      analysis.atrValue,
-                      currency,
-                    )}
-              </span>
-            </div>
-
             {/* Target Prices Grid */}
             {analysis.targetPrices && (
               <div className="space-y-2 bg-muted/30 p-2.5 rounded-lg border border-border/50 text-center">
@@ -497,63 +488,117 @@ export function AiPredictorCard({
               </div>
             )}
 
-            <div className="space-y-2 text-xs leading-relaxed text-muted-foreground">
-              {analysis.summary
-                .split(/\n{2,}|\n/)
-                .filter((paragraph) => paragraph.trim())
-                .map((paragraph, index) => (
-                  <p key={index}>{paragraph.trim()}</p>
-                ))}
-            </div>
-
-            <div className="space-y-1.5 bg-muted/20 p-2.5 rounded-lg">
-              <p className="text-xs font-semibold text-foreground">
-                Detail Analisis: {analyzedParams?.symbol} (
-                {analyzedParams ? STRATEGY_LABELS[analyzedParams.strategy] : ""}
-                )
+            <section className="space-y-2 rounded-lg border border-primary/20 bg-muted/20 p-3">
+              <div>
+                <p className="text-sm font-bold text-foreground">
+                  Hasil Analisis {analyzedParams?.symbol}
+                </p>
+                <p className="mt-0.5 text-[10px] text-muted-foreground">
+                  {analyzedParams
+                    ? STRATEGY_LABELS[analyzedParams.strategy]
+                    : ""}
+                </p>
+              </div>
+              <p className="text-xs leading-relaxed text-foreground">
+                {analysis.recommendationReason}
               </p>
-              <ul className="list-disc list-inside space-y-1 text-muted-foreground text-[11px] leading-relaxed">
-                <li>Arah harga: {analysis.trendAnalysis}</li>
-                <li>Kekuatan pergerakan: {analysis.momentumAnalysis}</li>
-                <li>Aktivitas transaksi: {analysis.volumeAnalysis}</li>
-                <li>
-                  Harga terakhir:{" "}
-                  {analysis.lastClose == null
-                    ? "-"
-                    : formatMarketPrice(analysis.lastClose, currency)}
-                </li>
-                <li>
-                  ADX ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
-                  {analysis.adxValue == null
-                    ? "tidak tersedia"
-                    : `${analysis.adxValue.toFixed(2)} / ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
-                </li>
-                {analyzedParams &&
-                  momentum === "RSI" &&
-                  analysis.rsiValue != null && (
-                    <li>
-                      RSI ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
-                      {analysis.rsiValue.toFixed(2)}
-                    </li>
-                  )}
-                {analyzedParams &&
-                  momentum === "MACD" &&
-                  analysis.macdHistogram != null && (
-                    <li>
-                      Histogram MACD ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
-                      {analysis.macdHistogram.toFixed(4)}
-                    </li>
-                  )}
-                {analyzedParams &&
-                  momentum === "STOCHASTIC" &&
-                  analysis.stochK != null && (
-                    <li>
-                      Stochastic %K ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
-                      {analysis.stochK.toFixed(2)}
-                    </li>
-                  )}
-              </ul>
-            </div>
+              <div className="space-y-1.5 border-t border-border/50 pt-2 text-[11px] leading-relaxed">
+                <p className="font-semibold text-foreground">
+                  Penjelasan sinyal
+                </p>
+                <ul className="list-disc list-inside space-y-1 text-muted-foreground">
+                  <li>Arah harga: {analysis.trendAnalysis}</li>
+                  <li>Kekuatan pergerakan: {analysis.momentumAnalysis}</li>
+                  <li>Aktivitas transaksi: {analysis.volumeAnalysis}</li>
+                </ul>
+              </div>
+              <div className="space-y-1.5 border-t border-border/50 pt-2">
+                <p className="font-semibold text-foreground">
+                  Data kuantitatif
+                </p>
+                <ul className="list-disc list-inside space-y-1 text-muted-foreground text-[11px] leading-relaxed">
+                  <li>
+                    Harga terakhir ({analysis.executionTimeframe ?? "Execution"}
+                    ):{" "}
+                    {analysis.lastClose == null
+                      ? "-"
+                      : formatMarketPrice(analysis.lastClose, currency)}
+                  </li>
+                  <li>
+                    {analyzedParams?.trend} fast / slow (
+                    {analysis.executionTimeframe ?? "Execution"}):{" "}
+                    {analysis.fastValue == null
+                      ? "-"
+                      : formatMarketPrice(analysis.fastValue, currency)}{" "}
+                    /{" "}
+                    {analysis.slowValue == null
+                      ? "-"
+                      : formatMarketPrice(analysis.slowValue, currency)}
+                  </li>
+                  {analysis.anchorFastValue != null &&
+                    analysis.anchorSlowValue != null && (
+                      <li>
+                        Tren Anchor {analysis.anchorTrendMethod}:{" "}
+                        {formatMarketPrice(analysis.anchorFastValue, currency)}{" "}
+                        /{" "}
+                        {formatMarketPrice(analysis.anchorSlowValue, currency)}
+                      </li>
+                    )}
+                  <li>
+                    ADX ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                    {analysis.adxValue == null
+                      ? "tidak tersedia"
+                      : `${analysis.adxValue.toFixed(2)} / ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
+                    {" · "}+DI {analysis.pdiValue?.toFixed(2) ?? "-"} · -DI{" "}
+                    {analysis.mdiValue?.toFixed(2) ?? "-"}
+                  </li>
+                  <li>
+                    Suara sinyal: LONG {analysis.buyVotes ?? "-"} / 4 · SHORT{" "}
+                    {analysis.sellVotes ?? "-"} / 4
+                  </li>
+                  <li>
+                    ATR (14 RMA):{" "}
+                    {analysis.atrValue == null
+                      ? "tidak tersedia"
+                      : formatCurrencyWithTrailingSymbol(
+                          analysis.atrValue,
+                          currency,
+                        )}
+                  </li>
+                  {analyzedParams &&
+                    analyzedParams.momentum === "RSI" &&
+                    analysis.rsiValue != null && (
+                      <li>
+                        RSI ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                        {analysis.rsiValue.toFixed(2)}
+                      </li>
+                    )}
+                  {analyzedParams &&
+                    analyzedParams.momentum === "MACD" &&
+                    analysis.macdHistogram != null && (
+                      <li>
+                        Histogram MACD ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                        {analysis.macdHistogram.toFixed(4)}
+                      </li>
+                    )}
+                  {analyzedParams &&
+                    analyzedParams.momentum === "STOCHASTIC" &&
+                    analysis.stochK != null && (
+                      <li>
+                        Stochastic %K ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                        {analysis.stochK.toFixed(2)}
+                      </li>
+                    )}
+                  {analyzedParams?.volume === "VWAP" &&
+                    analysis.vwapValue != null && (
+                      <li>
+                        VWAP ({analysis.executionTimeframe ?? "Execution"}):{" "}
+                        {formatMarketPrice(analysis.vwapValue, currency)}
+                      </li>
+                    )}
+                </ul>
+              </div>
+            </section>
 
             {analysis.keyLevels && (
               <div className="pt-2 border-t space-y-1.5">
@@ -651,6 +696,12 @@ export function AiPredictorCard({
                       </div>
                     </div>
                   )}
+                {analysis.volumeProfile && (
+                  <p className="text-[10px] text-muted-foreground text-right">
+                    Total volume:{" "}
+                    {analysis.volumeProfile.totalVolume.toLocaleString("id-ID")}
+                  </p>
+                )}
               </div>
             )}
           </div>

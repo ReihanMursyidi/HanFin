@@ -14,7 +14,15 @@ import {
 
 const historyLimit = 100;
 const storedAnalysisResultSchema = aiAnalysisResponseSchema.extend({
+  recommendationReason: z.string().optional(),
   atrValue: z.number().nullable(),
+  pdiValue: z.number().nullable().optional(),
+  mdiValue: z.number().nullable().optional(),
+  anchorFastValue: z.number().nullable().optional(),
+  anchorSlowValue: z.number().nullable().optional(),
+  vwapValue: z.number().nullable().optional(),
+  buyVotes: z.number().optional(),
+  sellVotes: z.number().optional(),
   signalStatus: z
     .enum([
       "approved",
@@ -143,13 +151,22 @@ export async function getAIAnalysisHistory(): Promise<AIAnalysisHistorySummary> 
     throw new Error("AI analysis history data was not returned");
   }
 
-  const entries = historyResult.data.map((row) => ({
-    ...row,
-    analysis_result: storedAnalysisResultSchema.parse(row.analysis_result),
-    technical_snapshot: row.technical_snapshot as Record<string, unknown>,
-    candle_count: Number(row.candle_count),
-    feedback: row.feedback as AIAnalysisFeedback | null,
-  }));
+  const entries = historyResult.data.map((row) => {
+    const analysisResult = storedAnalysisResultSchema.parse(
+      row.analysis_result,
+    );
+    return {
+      ...row,
+      analysis_result: {
+        ...analysisResult,
+        recommendationReason:
+          analysisResult.recommendationReason ?? row.summary,
+      },
+      technical_snapshot: row.technical_snapshot as Record<string, unknown>,
+      candle_count: Number(row.candle_count),
+      feedback: row.feedback as AIAnalysisFeedback | null,
+    };
+  });
 
   return {
     entries,

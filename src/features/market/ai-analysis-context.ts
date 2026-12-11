@@ -64,6 +64,9 @@ export type MarketAnalysisContext = {
   convertedAvgUpperWick: number;
   convertedFastValue: number | null;
   convertedSlowValue: number | null;
+  convertedAnchorFastValue: number | null;
+  convertedAnchorSlowValue: number | null;
+  convertedVwapValue: number | null;
   convertedSupport: number[];
   convertedResistance: number[];
   convertedVolumeProfile: {
@@ -358,6 +361,35 @@ export async function prepareAnalysisContext(
   const convertedSlowValue = techData.trend.slowValue
     ? convertCurrency(techData.trend.slowValue, baseCurrency, currency, fxRate)
     : null;
+  const convertedAnchorFastValue =
+    anchorTechData.trend.name !== "ADX" &&
+    anchorTechData.trend.fastValue !== null
+      ? convertCurrency(
+          anchorTechData.trend.fastValue,
+          baseCurrency,
+          currency,
+          fxRate,
+        )
+      : null;
+  const convertedAnchorSlowValue =
+    anchorTechData.trend.name !== "ADX" &&
+    anchorTechData.trend.slowValue !== null
+      ? convertCurrency(
+          anchorTechData.trend.slowValue,
+          baseCurrency,
+          currency,
+          fxRate,
+        )
+      : null;
+  const convertedVwapValue =
+    techData.volume.vwapValue != null
+      ? convertCurrency(
+          techData.volume.vwapValue,
+          baseCurrency,
+          currency,
+          fxRate,
+        )
+      : null;
   const convertedSupport = anchorTechData.keyLevels.support.map((value) =>
     convertCurrency(value, baseCurrency, currency, fxRate),
   );
@@ -405,6 +437,9 @@ export async function prepareAnalysisContext(
     convertedAvgUpperWick,
     convertedFastValue,
     convertedSlowValue,
+    convertedAnchorFastValue,
+    convertedAnchorSlowValue,
+    convertedVwapValue,
     convertedSupport,
     convertedResistance,
     convertedVolumeProfile,
