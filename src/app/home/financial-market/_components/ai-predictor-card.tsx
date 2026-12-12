@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type {
   AIAnalysisResponse,
+  AIAnalysisScanCandidate,
   AssetType,
   Currency,
   MomentumIndicator,
@@ -50,7 +51,10 @@ import {
   UI_CRYPTO_OPTIONS,
   UI_STOCK_OPTIONS,
 } from "@/constants/market-constant";
-import { analyzeMarketWithAI } from "@/features/market/ai-action";
+import {
+  analyzeMarketWithAI,
+  scanMarketUniverseWithAI,
+} from "@/features/market/ai-action";
 
 const STRATEGY_LABELS: Record<TradingStrategy, string> = {
   scalping: "Scalping",
@@ -58,6 +62,27 @@ const STRATEGY_LABELS: Record<TradingStrategy, string> = {
   swing_trading: "Swing Trade",
   investing: "Investing",
 };
+
+const ASSET_TYPE_LABELS: Record<AssetType, string> = {
+  stocks: "Saham",
+  crypto: "Kripto",
+};
+
+function getAnalysisFailureMessage(reason: string): string {
+  if (reason === "history_save_failed") {
+    return "Analisis selesai, tetapi gagal disimpan ke histori. Coba lagi nanti.";
+  }
+  if (reason === "high_demand") {
+    return "Model AI sedang mengalami permintaan tinggi atau batas permintaan sementara tercapai. Coba lagi beberapa menit.";
+  }
+  if (reason === "daily_quota_exceeded") {
+    return "Kuota token harian AI telah habis. Silakan coba lagi setelah kuota direset.";
+  }
+  if (reason === "market_data_unavailable") {
+    return "Data market untuk analisis tidak berhasil diambil. Coba lagi beberapa saat.";
+  }
+  return "Analisis AI gagal diproses. Silakan coba kembali.";
+}
 
 interface AiPredictorCardProps {
   assetType: AssetType;
@@ -97,10 +122,27 @@ export function AiPredictorCard({
   const [searchQuery, setSearchQuery] = useState("");
 
   const [isLoading, setIsLoading] = useState(false);
+  const [isScanning, setIsScanning] = useState(false);
   const [analysis, setAnalysis] = useState<AIAnalysisResponse | null>(null);
+  const [scanResults, setScanResults] = useState<AIAnalysisScanCandidate[]>([]);
+  const [scanResultIndex, setScanResultIndex] = useState(0);
+  const [scanSummary, setScanSummary] = useState<
+    | {
+        status: "no_signal";
+        scannedAssets: number;
+        unavailableAssets: number;
+      }
+    | {
+        status: "selected";
+        candidateCount: number;
+        unavailableAssets: number;
+      }
+    | null
+  >(null);
 
   const [analyzedParams, setAnalyzedParams] = useState<{
     symbol: string;
+    assetType: AssetType;
     strategy: TradingStrategy;
     trend: TrendIndicator;
     momentum: MomentumIndicator;
@@ -121,6 +163,9 @@ export function AiPredictorCard({
 
   const handleGenerate = async () => {
     setIsLoading(true);
+    setScanResults([]);
+    setScanResultIndex(0);
+    setScanSummary(null);
     try {
       const result = await analyzeMarketWithAI(
         {
@@ -136,28 +181,101 @@ export function AiPredictorCard({
       if (!result.success) {
         setAnalysis(null);
         setAnalyzedParams(null);
-        const message =
-          result.reason === "history_save_failed"
-            ? "Analisis selesai, tetapi gagal disimpan ke histori. Coba lagi nanti."
-            : result.reason === "high_demand"
-              ? "Model AI sedang mengalami permintaan tinggi atau batas permintaan sementara tercapai. Coba lagi beberapa menit."
-              : result.reason === "daily_quota_exceeded"
-                ? "Kuota token harian AI telah habis. Silakan coba lagi setelah kuota direset."
-                : result.reason === "market_data_unavailable"
-                  ? "Data market untuk analisis tidak berhasil diambil. Coba lagi beberapa saat."
-                  : "Analisis AI gagal diproses. Silakan coba kembali.";
-        toast.error(message);
+        toast.error(getAnalysisFailureMessage(result.reason));
         return;
       }
 
       setAnalysis(result.data);
-      setAnalyzedParams({ symbol, strategy, trend, momentum, volume });
+      setAnalyzedParams({
+        symbol,
+        assetType,
+        strategy,
+        trend,
+        momentum,
+        volume,
+      });
     } catch (err) {
       console.error("Gagal menjalankan AI Predictor:", err);
       toast.error("Analisis AI gagal diproses. Silakan coba kembali.");
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleScanAllAssets = async () => {
+    setIsLoading(true);
+    setIsScanning(true);
+    setAnalysis(null);
+    setAnalyzedParams(null);
+    setScanResults([]);
+    setScanResultIndex(0);
+    setScanSummary(null);
+
+    try {
+      const result = await scanMarketUniverseWithAI(
+        {
+          asset_type: assetType,
+          strategy,
+          trend_indicator: trend,
+          momentum_indicator: momentum,
+          volume_indicator: volume,
+        },
+        currency,
+      );
+
+      if (!result.success) {
+        toast.error(getAnalysisFailureMessage(result.reason));
+        return;
+      }
+
+      if (result.status === "no_signal") {
+        setScanSummary({
+          status: "no_signal",
+          scannedAssets: result.scannedAssets,
+          unavailableAssets: result.unavailableAssets,
+        });
+        return;
+      }
+
+      const firstCandidate = result.candidates[0];
+      setAnalysis(firstCandidate.data);
+      setAnalyzedParams({
+        symbol: firstCandidate.symbol,
+        assetType: firstCandidate.assetType,
+        strategy,
+        trend,
+        momentum,
+        volume,
+      });
+      setScanResults(result.candidates);
+      setScanSummary({
+        status: "selected",
+        candidateCount: result.candidateCount,
+        unavailableAssets: result.unavailableAssets,
+      });
+    } catch (error) {
+      console.error("Gagal memindai sinyal semua aset:", error);
+      toast.error("Pemindaian sinyal gagal. Silakan coba lagi.");
+    } finally {
+      setIsLoading(false);
+      setIsScanning(false);
+    }
+  };
+
+  const navigateScanResults = (direction: -1 | 1) => {
+    const nextIndex =
+      (scanResultIndex + direction + scanResults.length) % scanResults.length;
+    const candidate = scanResults[nextIndex];
+    setScanResultIndex(nextIndex);
+    setAnalysis(candidate.data);
+    setAnalyzedParams({
+      symbol: candidate.symbol,
+      assetType: candidate.assetType,
+      strategy,
+      trend,
+      momentum,
+      volume,
+    });
   };
 
   return (
@@ -396,7 +514,7 @@ export function AiPredictorCard({
           onClick={handleGenerate}
           disabled={isLoading}
         >
-          {isLoading ? (
+          {isLoading && !isScanning ? (
             <>
               <Loader2 className="size-3.5 animate-spin mr-2" />
               Menganalisis {symbol}...
@@ -409,9 +527,100 @@ export function AiPredictorCard({
           )}
         </Button>
 
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full text-xs font-medium h-9"
+          onClick={handleScanAllAssets}
+          disabled={isLoading}
+        >
+          {isScanning ? (
+            <>
+              <Loader2 className="size-3.5 animate-spin mr-2" />
+              Memindai seluruh aset...
+            </>
+          ) : (
+            <>
+              <Search className="size-3.5 mr-2" />
+              Cari Sinyal Otomatis
+            </>
+          )}
+        </Button>
+
+        {scanSummary?.status === "no_signal" && (
+          <div
+            role="status"
+            className="rounded-lg border border-border/50 bg-muted/30 p-3 text-center"
+          >
+            <p className="text-sm font-semibold">Rekomendasi: Wait &amp; See</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Tidak ada sinyal LONG/SHORT terkonfirmasi dari{" "}
+              {scanSummary.scannedAssets} aset yang dipindai.
+            </p>
+            {scanSummary.unavailableAssets > 0 && (
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                {scanSummary.unavailableAssets} aset tidak dapat diperiksa
+                karena data market tidak tersedia.
+              </p>
+            )}
+          </div>
+        )}
+
+        {scanSummary?.status === "selected" && (
+          <div
+            role="status"
+            className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-[11px]"
+          >
+            <p className="mt-1 text-muted-foreground">
+              Menampilkan {scanResults.length} kandidat terbaik dari{" "}
+              {scanSummary.candidateCount} sinyal, diurutkan berdasarkan jarak
+              Stop Loss paling sempit.
+            </p>
+            {scanSummary.unavailableAssets > 0 && (
+              <p className="mt-1 text-muted-foreground">
+                {scanSummary.unavailableAssets} aset tidak dapat diperiksa
+                karena data market tidak tersedia.
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Hasil Analisis AI */}
         {analysis && (
           <div className="pt-2 space-y-3 text-xs border-t">
+            {scanResults.length > 1 && (
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label="Kandidat sebelumnya"
+                  onClick={() => navigateScanResults(-1)}
+                >
+                  <ChevronLeft />
+                </Button>
+                <div className="min-w-0 text-center">
+                  <p className="truncate font-semibold">
+                    Kandidat {scanResultIndex + 1} dari {scanResults.length}:{" "}
+                    {scanResults[scanResultIndex].symbol} (
+                    {ASSET_TYPE_LABELS[scanResults[scanResultIndex].assetType]})
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">
+                    Jarak Stop Loss{" "}
+                    {scanResults[scanResultIndex].stopLossPercent.toFixed(2)}%
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label="Kandidat berikutnya"
+                  onClick={() => navigateScanResults(1)}
+                >
+                  <ChevronRight />
+                </Button>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-primary/10">
               <div className="flex items-center gap-1.5 font-semibold text-xs">
                 <span>Rekomendasi: {analysis.recommendation}</span>

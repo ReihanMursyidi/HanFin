@@ -178,6 +178,29 @@ export type AIAnalysisResult =
   | { success: true; data: AIAnalysisResponse }
   | { success: false; reason: AIAnalysisFailureReason | "history_save_failed" };
 
+export interface AIAnalysisScanCandidate {
+  data: AIAnalysisResponse;
+  symbol: string;
+  assetType: AssetType;
+  stopLossPercent: number;
+}
+
+export type AIAnalysisScanResult =
+  | {
+      success: true;
+      status: "no_signal";
+      scannedAssets: number;
+      unavailableAssets: number;
+    }
+  | {
+      success: true;
+      status: "analysis";
+      candidates: AIAnalysisScanCandidate[];
+      candidateCount: number;
+      unavailableAssets: number;
+    }
+  | { success: false; reason: AIAnalysisFailureReason | "history_save_failed" };
+
 export const AI_ANALYSIS_FEEDBACK = [
   "success",
   "failure",

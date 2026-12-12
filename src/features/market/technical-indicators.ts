@@ -147,7 +147,7 @@ export function analyzeAnchorDMI(
 
 export function calculateVolumeProfile(
   ohlcvExecution: OHLCData[],
-  rows: number = 60,
+  rows: number = 200,
   valueAreaPct: number = 0.68,
 ): VolumeProfileResult {
   if (!ohlcvExecution || ohlcvExecution.length === 0) {
@@ -163,7 +163,7 @@ export function calculateVolumeProfile(
     if (candle.low < minLow) minLow = candle.low;
   }
 
-  const rowSize = (maxHigh - minLow) / rows;
+  const rowSize = (maxHigh - minLow) / (rows - 1);
   if (rowSize === 0) {
     const totalVol = candles.reduce((sum, c) => sum + (c.volume ?? 0), 0);
     const rounded = Number(minLow.toFixed(2));
@@ -180,18 +180,11 @@ export function calculateVolumeProfile(
 
   for (const candle of candles) {
     const vol = candle.volume ?? 0;
-    const startRow = Math.max(
-      0,
-      Math.min(rows - 1, Math.floor((candle.low - minLow) / rowSize)),
-    );
-    const endRow = Math.max(
-      0,
-      Math.min(rows - 1, Math.floor((candle.high - minLow) / rowSize)),
-    );
-    const volumePerRow = vol / (endRow - startRow + 1);
-
-    for (let i = startRow; i <= endRow; i++) {
-      volumeProfile[i] += volumePerRow;
+    for (let i = 0; i < rows; i++) {
+      const priceLevel = minLow + rowSize * i;
+      if (priceLevel >= candle.low && priceLevel < candle.high) {
+        volumeProfile[i] += vol;
+      }
     }
     totalVolume += vol;
   }
@@ -201,8 +194,9 @@ export function calculateVolumeProfile(
     if (volumeProfile[i] > volumeProfile[pocIndex]) pocIndex = i;
   }
 
-  const poc = minLow + (pocIndex + 0.5) * rowSize;
-  const targetVolume = totalVolume * valueAreaPct;
+  const poc = minLow + pocIndex * rowSize;
+  const targetVolume =
+    volumeProfile.reduce((sum, volume) => sum + volume, 0) * valueAreaPct;
   let accumulatedVolume = volumeProfile[pocIndex];
   let upIndex = pocIndex;
   let downIndex = pocIndex;
@@ -211,8 +205,10 @@ export function calculateVolumeProfile(
     accumulatedVolume < targetVolume &&
     (upIndex < rows - 1 || downIndex > 0)
   ) {
-    const nextUp = upIndex + 1 < rows ? volumeProfile[upIndex + 1] : -1;
-    const nextDown = downIndex - 1 >= 0 ? volumeProfile[downIndex - 1] : -1;
+    const nextUp = upIndex + 1 < rows ? volumeProfile[upIndex + 1] : 0;
+    const nextDown = downIndex - 1 >= 0 ? volumeProfile[downIndex - 1] : 0;
+    if (nextUp === 0 && nextDown === 0) break;
+
     if (nextUp >= nextDown) {
       upIndex++;
       accumulatedVolume += volumeProfile[upIndex];
@@ -222,7 +218,7 @@ export function calculateVolumeProfile(
     }
   }
 
-  const vah = minLow + (upIndex + 1) * rowSize;
+  const vah = minLow + upIndex * rowSize;
   const val = minLow + downIndex * rowSize;
 
   const formatPrice = (price: number) => {
@@ -240,10 +236,10 @@ export function calculateVolumeProfile(
 }
 
 const STRATEGY_ADX_SETTINGS = {
-  scalping: { period: 7, threshold: 30 },
-  day_trading: { period: 14, threshold: 25 },
-  swing_trading: { period: 14, threshold: 20 },
-  investing: { period: 20, threshold: 20 },
+  scalping: { period: 7, threshold: 15 },
+  day_trading: { period: 14, threshold: 15 },
+  swing_trading: { period: 14, threshold: 25 },
+  investing: { period: 20, threshold: 21 },
 } as const;
 
 export function getStrategyADXSettings(strategy: TradingStrategy) {
@@ -549,15 +545,15 @@ export function calculateTechnicalIndicators(
   if (bullishCount >= 2) consensusSignal = "Potensi Rebound (Bullish)";
   else if (bearishCount >= 2) consensusSignal = "Potensi Koreksi (Bearish)";
 
-  // F. KEY LEVELS (Support & Resistance Terdekat dari 30 Candle Terakhir)
-  const volumeProfile = calculateVolumeProfile(candles, 60, 0.68);
+  // F. KEY LEVELS (Support & Resistance Terdekat dari 200 Candle Terakhir)
+  const volumeProfile = calculateVolumeProfile(candles, 200, 0.68);
   const vpLevels = [
     volumeProfile.val,
     volumeProfile.poc,
     volumeProfile.vah,
   ].filter((level) => level > 0);
 
-  const recentCandles = candles.slice(-30);
+  const recentCandles = candles.slice(-200);
   const vpSupports = vpLevels
     .filter((level) => level < lastClose)
     .sort((a, b) => b - a);

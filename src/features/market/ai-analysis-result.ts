@@ -115,17 +115,15 @@ export function buildAnalysisPrompt(
   `;
 }
 
-export function buildAnalysisResult(
-  aiResponse: ReturnType<typeof aiAnalysisResponseSchema.parse>,
+export function prepareAnalysisTradeSetup(
   request: AIAnalysisRequest,
   context: MarketAnalysisContext,
-): AIAnalysisResponse {
+) {
   let recommendation = context.systemRecommendation;
   let signalStatus = context.signalStatus;
   let targetPrices: AIAnalysisResponse["targetPrices"];
   let stopMethod: AIAnalysisResponse["stopMethod"];
-  let recommendationReason = aiResponse.recommendationReason;
-  const systemRecommendationNotes: string[] = [];
+  const notes: string[] = [];
   const isLong = recommendation === "Beli";
   const isShort = recommendation === "Jual";
 
@@ -176,7 +174,7 @@ export function buildAnalysisResult(
     if ("status" in entrySetup) {
       recommendation = "Wait & See";
       signalStatus = "rejected_invalid_risk_setup";
-      systemRecommendationNotes.push(
+      notes.push(
         "Setup transaksi dibatalkan karena level risiko yang dihitung tidak valid.",
       );
     } else {
@@ -190,7 +188,7 @@ export function buildAnalysisResult(
       if (!proximityValidation.isValid) {
         recommendation = "Wait & See";
         signalStatus = "rejected_invalid_risk_setup";
-        systemRecommendationNotes.push(proximityValidation.reason);
+        notes.push(proximityValidation.reason);
       } else {
         const {
           recommendedEntry,
@@ -210,13 +208,30 @@ export function buildAnalysisResult(
         };
         stopMethod = atrBuffer === null ? "static_percentage" : "atr";
         if (atrBuffer === null) {
-          systemRecommendationNotes.push(
+          notes.push(
             "ATR belum tersedia, sehingga penggunaan level risiko darurat perlu diperhatikan.",
           );
         }
       }
     }
   }
+
+  return { recommendation, signalStatus, targetPrices, stopMethod, notes };
+}
+
+export function buildAnalysisResult(
+  aiResponse: ReturnType<typeof aiAnalysisResponseSchema.parse>,
+  request: AIAnalysisRequest,
+  context: MarketAnalysisContext,
+): AIAnalysisResponse {
+  const {
+    recommendation,
+    signalStatus,
+    targetPrices,
+    stopMethod,
+    notes: systemRecommendationNotes,
+  } = prepareAnalysisTradeSetup(request, context);
+  let recommendationReason = aiResponse.recommendationReason;
 
   if (!context.anchorTechData.adx.isStrong) {
     systemRecommendationNotes.push(

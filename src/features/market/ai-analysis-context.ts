@@ -28,7 +28,7 @@ const RISK_PARAMETERS = {
 
 const TIMEFRAMES = {
   scalping: { anchor: "15m", execution: "5m", candleLimit: 150 },
-  day_trading: { anchor: "1h", execution: "15m", candleLimit: 200 },
+  day_trading: { anchor: "30m", execution: "15m", candleLimit: 200 },
   swing_trading: { anchor: "1d", execution: "4h", candleLimit: 250 },
   investing: { anchor: "1wk", execution: "1d", candleLimit: 250 },
 } as const;
