@@ -1,5 +1,4 @@
 import {
-  ADX,
   ATR,
   EMA,
   MACD,
@@ -13,159 +12,98 @@ import type {
   AIAnalysisRequest,
   OHLCData,
   TradingStrategy,
-  TrendIndicator,
   VolumeProfileResult,
 } from "./types";
 
-export interface TrendCalculationOptions {
-  indicator: TrendIndicator;
+type StrategyTimeframe = "15m" | "1h" | "4h" | "1d";
+
+type StrategyAnalysisSettings = {
+  timeframe: StrategyTimeframe;
+  candleLimit: number;
   fastPeriod: number;
-  slowPeriod: number;
-}
-
-export type AnchorAnalysisMethod =
-  "scalping" | "day_trading" | "swing" | "invest";
-
-export type AnchorDMIResult =
-  | {
-      regime: "SIDEWAYS";
-      direction: null;
-      adx: number;
-      pdi: number;
-      mdi: number;
-      reason: string;
-    }
-  | {
-      regime: "TRENDING";
-      direction: "LONG" | "SHORT";
-      adx: number;
-      pdi: number;
-      mdi: number;
-      reason: string;
-    };
-
-const ANCHOR_ADX_SETTINGS: Record<
-  AnchorAnalysisMethod,
-  { period: number; threshold: number }
-> = {
-  scalping: { period: 7, threshold: 20 },
-  day_trading: { period: 14, threshold: 20 },
-  swing: { period: 14, threshold: 20 },
-  invest: { period: 20, threshold: 20 },
+  entryMAPeriod: number;
+  volumeProfileRows: number;
+  volumeProfileValueAreaPct: number;
+  atrMultiplier: number;
 };
 
-export function analyzeAnchorDMI(
-  method: AnchorAnalysisMethod,
-  ohlcvAnchor: Array<Pick<OHLCData, "high" | "low" | "close">>,
-): AnchorDMIResult {
-  const settings = ANCHOR_ADX_SETTINGS[method];
-  if (!settings) {
-    throw new Error(`Metode analisis tidak didukung: ${method}`);
-  }
+const DEFAULT_VOLUME_PROFILE_SETTINGS = {
+  lookbackDepth: 168,
+  rows: 50,
+  valueAreaPct: 0.7,
+};
 
-  const minimumCandles = settings.period * 2;
-  if (!Array.isArray(ohlcvAnchor) || ohlcvAnchor.length < minimumCandles) {
-    throw new Error(
-      `Minimal ${minimumCandles} candle diperlukan untuk menghitung ADX periode ${settings.period}.`,
-    );
-  }
+const STRATEGY_ANALYSIS_SETTINGS: Record<
+  TradingStrategy,
+  StrategyAnalysisSettings
+> = {
+  scalping: {
+    timeframe: "15m",
+    candleLimit: 96,
+    fastPeriod: 8,
+    entryMAPeriod: 21,
+    volumeProfileRows: 24,
+    volumeProfileValueAreaPct: 70,
+    atrMultiplier: 0.8,
+  },
+  day_trading: {
+    timeframe: "1h",
+    candleLimit: 168,
+    fastPeriod: 13,
+    entryMAPeriod: 21,
+    volumeProfileRows: 35,
+    volumeProfileValueAreaPct: 70,
+    atrMultiplier: 0.7,
+  },
+  swing_trading: {
+    timeframe: "4h",
+    candleLimit: 180,
+    fastPeriod: 13,
+    entryMAPeriod: 34,
+    volumeProfileRows: 45,
+    volumeProfileValueAreaPct: 70,
+    atrMultiplier: 0.6,
+  },
+  macro_swing: {
+    timeframe: "1d",
+    candleLimit: 90,
+    fastPeriod: 21,
+    entryMAPeriod: 34,
+    volumeProfileRows: 50,
+    volumeProfileValueAreaPct: 70,
+    atrMultiplier: 0.5,
+  },
+};
 
-  if (
-    ohlcvAnchor.some(
-      (candle) =>
-        !candle ||
-        !Number.isFinite(candle.high) ||
-        !Number.isFinite(candle.low) ||
-        !Number.isFinite(candle.close),
-    )
-  ) {
-    throw new Error(
-      "Data OHLC anchor harus berisi nilai high, low, dan close yang valid.",
-    );
-  }
-
-  const adxResults = ADX.calculate({
-    high: ohlcvAnchor.map((candle) => candle.high),
-    low: ohlcvAnchor.map((candle) => candle.low),
-    close: ohlcvAnchor.map((candle) => candle.close),
-    period: settings.period,
-  });
-  const latest = adxResults[adxResults.length - 1];
-
-  if (
-    !latest ||
-    !Number.isFinite(latest.adx) ||
-    !Number.isFinite(latest.pdi) ||
-    !Number.isFinite(latest.mdi)
-  ) {
-    throw new Error("Nilai ADX dan DMI tidak tersedia untuk data OHLC anchor.");
-  }
-
-  const { adx, pdi, mdi } = latest;
-  if (adx < settings.threshold) {
-    return {
-      regime: "SIDEWAYS",
-      direction: null,
-      adx,
-      pdi,
-      mdi,
-      reason: "ADX di bawah threshold, pasar sideways",
-    };
-  }
-
-  if (Math.abs(pdi - mdi) < 5) {
-    return {
-      regime: "SIDEWAYS",
-      direction: null,
-      adx,
-      pdi,
-      mdi,
-      reason: "Selisih +DI dan -DI terlalu tipis, arah tren belum dominan",
-    };
-  }
-
-  if (pdi > mdi) {
-    return {
-      regime: "TRENDING",
-      direction: "LONG",
-      adx,
-      pdi,
-      mdi,
-      reason: "Tren Bullish terkonfirmasi (+DI dominan)",
-    };
-  }
-
-  return {
-    regime: "TRENDING",
-    direction: "SHORT",
-    adx,
-    pdi,
-    mdi,
-    reason: "Tren Bearish terkonfirmasi (-DI dominan)",
-  };
+export function getStrategyAnalysisSettings(strategy: TradingStrategy) {
+  return STRATEGY_ANALYSIS_SETTINGS[strategy];
 }
 
 export function calculateVolumeProfile(
-  ohlcvExecution: OHLCData[],
-  rows: number = 200,
-  valueAreaPct: number = 0.68,
+  candles: OHLCData[],
+  rows: number = DEFAULT_VOLUME_PROFILE_SETTINGS.rows,
+  valueAreaPct: number = DEFAULT_VOLUME_PROFILE_SETTINGS.valueAreaPct,
+  lookbackDepth: number = DEFAULT_VOLUME_PROFILE_SETTINGS.lookbackDepth,
 ): VolumeProfileResult {
-  if (!ohlcvExecution || ohlcvExecution.length === 0) {
+  if (!candles || candles.length === 0) {
     return { poc: 0, vah: 0, val: 0, totalVolume: 0 };
   }
 
-  const candles = ohlcvExecution.slice(-200);
+  const candlesInLookback = candles.slice(-lookbackDepth);
   let maxHigh = -Infinity;
   let minLow = Infinity;
 
-  for (const candle of candles) {
+  for (const candle of candlesInLookback) {
     if (candle.high > maxHigh) maxHigh = candle.high;
     if (candle.low < minLow) minLow = candle.low;
   }
 
   const rowSize = (maxHigh - minLow) / (rows - 1);
   if (rowSize === 0) {
-    const totalVol = candles.reduce((sum, c) => sum + (c.volume ?? 0), 0);
+    const totalVol = candlesInLookback.reduce(
+      (sum, c) => sum + (c.volume ?? 0),
+      0,
+    );
     const rounded = Number(minLow.toFixed(2));
     return {
       poc: rounded,
@@ -178,7 +116,7 @@ export function calculateVolumeProfile(
   const volumeProfile = new Array<number>(rows).fill(0);
   let totalVolume = 0;
 
-  for (const candle of candles) {
+  for (const candle of candlesInLookback) {
     const vol = candle.volume ?? 0;
     for (let i = 0; i < rows; i++) {
       const priceLevel = minLow + rowSize * i;
@@ -235,23 +173,14 @@ export function calculateVolumeProfile(
   };
 }
 
-const STRATEGY_ADX_SETTINGS = {
-  scalping: { period: 7, threshold: 15 },
-  day_trading: { period: 14, threshold: 15 },
-  swing_trading: { period: 14, threshold: 25 },
-  investing: { period: 20, threshold: 21 },
-} as const;
-
-export function getStrategyADXSettings(strategy: TradingStrategy) {
-  return STRATEGY_ADX_SETTINGS[strategy];
-}
-
 // "Sesungguhnya Kami menciptakan segala sesuatu sesuai dengan ukuran." (Q.S. Al-Qomar:49)
 export function getStrategyTrendPeriods(strategy: TradingStrategy) {
-  if (strategy === "scalping") return { fastPeriod: 5, slowPeriod: 8 };
-  if (strategy === "day_trading") return { fastPeriod: 13, slowPeriod: 21 };
-  if (strategy === "investing") return { fastPeriod: 89, slowPeriod: 144 };
-  return { fastPeriod: 34, slowPeriod: 55 };
+  const { fastPeriod, entryMAPeriod } = getStrategyAnalysisSettings(strategy);
+  return { fastPeriod, slowPeriod: entryMAPeriod };
+}
+
+export function getStrategyATRMultiplier(strategy: TradingStrategy) {
+  return getStrategyAnalysisSettings(strategy).atrMultiplier;
 }
 
 export interface TechnicalAnalysisResult {
@@ -260,14 +189,6 @@ export interface TechnicalAnalysisResult {
   lastClose: number;
   timeframeUsed: string;
   atrValue: number | null;
-  adx: {
-    period: number;
-    threshold: number;
-    value: number | null;
-    pdi: number | null;
-    mdi: number | null;
-    isStrong: boolean;
-  };
   bullishCount: number;
   bearishCount: number;
   consensusSignal:
@@ -311,7 +232,6 @@ export function calculateTechnicalIndicators(
   candles: OHLCData[],
   request: AIAnalysisRequest,
   timeframeUsed: string = "1d",
-  trendOptions?: TrendCalculationOptions,
 ): TechnicalAnalysisResult {
   if (!candles || candles.length < 10) {
     throw new Error("Minimal 10 candle diperlukan untuk analisis teknikal.");
@@ -335,29 +255,9 @@ export function calculateTechnicalIndicators(
     period: 14,
   });
   const atrValue = atrValues[atrValues.length - 1] ?? null;
-  const adxSettings = getStrategyADXSettings(request.strategy);
-  const adxResult = ADX.calculate({
-    high: highs,
-    low: lows,
-    close: closes,
-    period: adxSettings.period,
-  });
-  const lastAdx = adxResult[adxResult.length - 1];
-  const adxValue = lastAdx && Number.isFinite(lastAdx.adx) ? lastAdx.adx : null;
-  const pdiValue = lastAdx && Number.isFinite(lastAdx.pdi) ? lastAdx.pdi : null;
-  const mdiValue = lastAdx && Number.isFinite(lastAdx.mdi) ? lastAdx.mdi : null;
-  const adx = {
-    ...adxSettings,
-    value: adxValue,
-    pdi: pdiValue,
-    mdi: mdiValue,
-    isStrong: adxValue !== null && adxValue > adxSettings.threshold,
-  };
-
-  // A. DUAL PERIOD STRATEGY
-  const { fastPeriod, slowPeriod } =
-    trendOptions ?? getStrategyTrendPeriods(request.strategy);
-  const trendIndicator = trendOptions?.indicator ?? request.trend_indicator;
+  // A. SINGLE-TIMEFRAME MOVING-AVERAGE TREND
+  const { fastPeriod, slowPeriod } = getStrategyTrendPeriods(request.strategy);
+  const trendIndicator = request.trend_indicator;
 
   // B. TREND INDICATOR
   let fastValue: number | null = null;
@@ -366,18 +266,7 @@ export function calculateTechnicalIndicators(
   let trendSignal: "Bullish" | "Bearish" | "Neutral" = "Neutral";
   let crossoverStatus = "Konfirmasi Tren Netral";
 
-  if (trendIndicator === "ADX") {
-    fastValue = adxValue;
-    if (lastAdx) {
-      if (lastAdx.pdi > lastAdx.mdi) {
-        trendSignal = "Bullish";
-        crossoverStatus = "ADX +DI diatas -DI (Bullish Trend)";
-      } else if (lastAdx.mdi > lastAdx.pdi) {
-        trendSignal = "Bearish";
-        crossoverStatus = "ADX -DI diatas +DI (Bearish Trend)";
-      }
-    }
-  } else if (trendIndicator === "EMA") {
+  if (trendIndicator === "EMA") {
     const fastEma = EMA.calculate({ period: fastPeriod, values: closes });
     const slowEma = EMA.calculate({ period: slowPeriod, values: closes });
 
@@ -424,9 +313,7 @@ export function calculateTechnicalIndicators(
         crossoverStatus =
           fastPeriod === slowPeriod
             ? `Harga di atas SMA ${fastPeriod}`
-            : request.strategy === "investing"
-              ? "Golden Cross (SMA 50 diatas SMA 200)"
-              : `Bullish Alignment (SMA ${fastPeriod} diatas SMA ${slowPeriod})`;
+            : `Bullish Alignment (SMA ${fastPeriod} diatas SMA ${slowPeriod})`;
       } else if (
         fastPeriod === slowPeriod
           ? lastClose < fastValue
@@ -436,9 +323,7 @@ export function calculateTechnicalIndicators(
         crossoverStatus =
           fastPeriod === slowPeriod
             ? `Harga di bawah SMA ${fastPeriod}`
-            : request.strategy === "investing"
-              ? "Death Cross (SMA 50 dibawah SMA 200)"
-              : `Bearish Alignment (SMA ${fastPeriod} dibawah SMA ${slowPeriod})`;
+            : `Bearish Alignment (SMA ${fastPeriod} dibawah SMA ${slowPeriod})`;
       }
     }
   }
@@ -545,8 +430,14 @@ export function calculateTechnicalIndicators(
   if (bullishCount >= 2) consensusSignal = "Potensi Rebound (Bullish)";
   else if (bearishCount >= 2) consensusSignal = "Potensi Koreksi (Bearish)";
 
-  // F. KEY LEVELS (Support & Resistance Terdekat dari 200 Candle Terakhir)
-  const volumeProfile = calculateVolumeProfile(candles, 200, 0.68);
+  // F. KEY LEVELS (Volume Profile uses strategy settings; fallback S/R 200 candle)
+  const strategySettings = getStrategyAnalysisSettings(request.strategy);
+  const volumeProfile = calculateVolumeProfile(
+    candles,
+    strategySettings.volumeProfileRows,
+    strategySettings.volumeProfileValueAreaPct / 100,
+    strategySettings.candleLimit,
+  );
   const vpLevels = [
     volumeProfile.val,
     volumeProfile.poc,
@@ -588,7 +479,6 @@ export function calculateTechnicalIndicators(
     lastClose,
     timeframeUsed,
     atrValue,
-    adx,
     bullishCount,
     bearishCount,
     consensusSignal,

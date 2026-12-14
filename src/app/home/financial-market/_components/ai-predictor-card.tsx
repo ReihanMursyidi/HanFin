@@ -60,7 +60,13 @@ const STRATEGY_LABELS: Record<TradingStrategy, string> = {
   scalping: "Scalping",
   day_trading: "Day Trade",
   swing_trading: "Swing Trade",
-  investing: "Investing",
+  macro_swing: "Macro Swing",
+};
+const STRATEGY_TIMEFRAMES: Record<TradingStrategy, string> = {
+  scalping: "15m",
+  day_trading: "1H",
+  swing_trading: "4H",
+  macro_swing: "1D",
 };
 
 const ASSET_TYPE_LABELS: Record<AssetType, string> = {
@@ -416,18 +422,10 @@ export function AiPredictorCard({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="scalping">
-                Scalping (Sangat Pendek / 15m)
-              </SelectItem>
-              <SelectItem value="day_trading">
-                Day Trading (Harian / 1h)
-              </SelectItem>
-              <SelectItem value="swing_trading">
-                Swing Trade (Mingguan / 1D)
-              </SelectItem>
-              <SelectItem value="investing">
-                Buy & Hold (Jangka Panjang / 1W)
-              </SelectItem>
+              <SelectItem value="scalping">Scalping (15m)</SelectItem>
+              <SelectItem value="day_trading">Day Trading (1H)</SelectItem>
+              <SelectItem value="swing_trading">Swing Trading (4H)</SelectItem>
+              <SelectItem value="macro_swing">Macro Swing (1D)</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -727,15 +725,21 @@ export function AiPredictorCard({
                 </p>
                 <ul className="list-disc list-inside space-y-1 text-muted-foreground text-[11px] leading-relaxed">
                   <li>
-                    Harga terakhir ({analysis.executionTimeframe ?? "Execution"}
+                    Harga terakhir (
+                    {analysis.timeframe ??
+                      STRATEGY_TIMEFRAMES[analyzedParams?.strategy ?? strategy]}
                     ):{" "}
                     {analysis.lastClose == null
                       ? "-"
                       : formatMarketPrice(analysis.lastClose, currency)}
                   </li>
                   <li>
-                    {analyzedParams?.trend} fast / slow (
-                    {analysis.executionTimeframe ?? "Execution"}):{" "}
+                    {analyzedParams?.trend} Fast MA (
+                    {analysis.fastMAPeriod ?? "-"}) / Entry MA (
+                    {analysis.entryMAPeriod ?? "-"};{" "}
+                    {analysis.timeframe ??
+                      STRATEGY_TIMEFRAMES[analyzedParams?.strategy ?? strategy]}
+                    ):{" "}
                     {analysis.fastValue == null
                       ? "-"
                       : formatMarketPrice(analysis.fastValue, currency)}{" "}
@@ -744,29 +748,32 @@ export function AiPredictorCard({
                       ? "-"
                       : formatMarketPrice(analysis.slowValue, currency)}
                   </li>
-                  {analysis.anchorFastValue != null &&
-                    analysis.anchorSlowValue != null && (
-                      <li>
-                        Tren Anchor {analysis.anchorTrendMethod}:{" "}
-                        {formatMarketPrice(analysis.anchorFastValue, currency)}{" "}
-                        /{" "}
-                        {formatMarketPrice(analysis.anchorSlowValue, currency)}
-                      </li>
-                    )}
                   <li>
-                    ADX ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
-                    {analysis.adxValue == null
-                      ? "tidak tersedia"
-                      : `${analysis.adxValue.toFixed(2)} / ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
-                    {" · "}+DI {analysis.pdiValue?.toFixed(2) ?? "-"} · -DI{" "}
-                    {analysis.mdiValue?.toFixed(2) ?? "-"}
+                    Syarat wajib Trend + Momentum: LONG{" "}
+                    {analysis.buyVotes ?? "-"} /{" "}
+                    {analysis.requiredConfirmations ?? 2} · SHORT{" "}
+                    {analysis.sellVotes ?? "-"} /{" "}
+                    {analysis.requiredConfirmations ?? 2}
                   </li>
                   <li>
-                    Suara sinyal: LONG {analysis.buyVotes ?? "-"} / 4 · SHORT{" "}
-                    {analysis.sellVotes ?? "-"} / 4
+                    Volume MA20:{" "}
+                    {analysis.latestVolume == null
+                      ? "volume terakhir tidak tersedia"
+                      : analysis.latestVolume.toFixed(2)}{" "}
+                    /{" "}
+                    {analysis.volumeMA20 == null
+                      ? "MA20 tidak tersedia"
+                      : analysis.volumeMA20.toFixed(2)}
+                    {" · "}
+                    {analysis.volumeConfirmed
+                      ? "terkonfirmasi, MARKET"
+                      : "belum terkonfirmasi, LIMIT"}
                   </li>
                   <li>
-                    ATR (14 RMA):{" "}
+                    ATR (14) (
+                    {analysis.timeframe ??
+                      STRATEGY_TIMEFRAMES[analyzedParams?.strategy ?? strategy]}
+                    ):{" "}
                     {analysis.atrValue == null
                       ? "tidak tersedia"
                       : formatCurrencyWithTrailingSymbol(
@@ -774,35 +781,66 @@ export function AiPredictorCard({
                           currency,
                         )}
                   </li>
+                  <li>
+                    Bantalan Stop Loss / batas jarak entry (
+                    {analysis.atrMultiplier ?? "-"}× ATR):{" "}
+                    {analysis.atrValue == null || analysis.atrMultiplier == null
+                      ? "tidak tersedia"
+                      : formatCurrencyWithTrailingSymbol(
+                          analysis.atrValue * analysis.atrMultiplier,
+                          currency,
+                        )}
+                  </li>
+                  <li>
+                    Volume Profile: {analysis.volumeProfileLookback ?? "-"}{" "}
+                    candle · {analysis.volumeProfileBins ?? "-"} bins ·{" "}
+                    {analysis.volumeProfileValueAreaPct ?? "-"}% Value Area
+                  </li>
                   {analyzedParams &&
                     analyzedParams.momentum === "RSI" &&
                     analysis.rsiValue != null && (
                       <li>
-                        RSI ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
-                        {analysis.rsiValue.toFixed(2)}
+                        RSI (
+                        {analysis.timeframe ??
+                          STRATEGY_TIMEFRAMES[
+                            analyzedParams?.strategy ?? strategy
+                          ]}
+                        ): {analysis.rsiValue.toFixed(2)}
                       </li>
                     )}
                   {analyzedParams &&
                     analyzedParams.momentum === "MACD" &&
                     analysis.macdHistogram != null && (
                       <li>
-                        Histogram MACD ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
-                        {analysis.macdHistogram.toFixed(4)}
+                        Histogram MACD (
+                        {analysis.timeframe ??
+                          STRATEGY_TIMEFRAMES[
+                            analyzedParams?.strategy ?? strategy
+                          ]}
+                        ): {analysis.macdHistogram.toFixed(4)}
                       </li>
                     )}
                   {analyzedParams &&
                     analyzedParams.momentum === "STOCHASTIC" &&
                     analysis.stochK != null && (
                       <li>
-                        Stochastic %K ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
-                        {analysis.stochK.toFixed(2)}
+                        Stochastic %K (
+                        {analysis.timeframe ??
+                          STRATEGY_TIMEFRAMES[
+                            analyzedParams?.strategy ?? strategy
+                          ]}
+                        ): {analysis.stochK.toFixed(2)}
                       </li>
                     )}
                   {analyzedParams?.volume === "VWAP" &&
                     analysis.vwapValue != null && (
                       <li>
-                        VWAP ({analysis.executionTimeframe ?? "Execution"}):{" "}
-                        {formatMarketPrice(analysis.vwapValue, currency)}
+                        VWAP (
+                        {analysis.timeframe ??
+                          STRATEGY_TIMEFRAMES[
+                            analyzedParams?.strategy ?? strategy
+                          ]}
+                        ): {formatMarketPrice(analysis.vwapValue, currency)}
                       </li>
                     )}
                 </ul>
@@ -814,13 +852,20 @@ export function AiPredictorCard({
                 <span className="text-[10px] font-semibold text-muted-foreground uppercase flex items-center gap-1">
                   <Layers className="size-3 text-primary shrink-0" />
                   Key Levels &amp; Volume Profile (
-                  {analysis.anchorTimeframe ?? "Anchor"})
+                  {analysis.timeframe ??
+                    STRATEGY_TIMEFRAMES[analyzedParams?.strategy ?? strategy]}
+                  )
                 </span>
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] bg-muted/30 p-2.5 rounded-md">
                   <div className="truncate">
                     <span className="text-muted-foreground">
-                      Support ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                      Support (
+                      {analysis.timeframe ??
+                        STRATEGY_TIMEFRAMES[
+                          analyzedParams?.strategy ?? strategy
+                        ]}
+                      ):{" "}
                     </span>
                     <span className="font-semibold text-emerald-500">
                       {analysis.keyLevels.support
@@ -830,7 +875,12 @@ export function AiPredictorCard({
                   </div>
                   <div className="truncate">
                     <span className="text-muted-foreground">
-                      Resistance ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                      Resistance (
+                      {analysis.timeframe ??
+                        STRATEGY_TIMEFRAMES[
+                          analyzedParams?.strategy ?? strategy
+                        ]}
+                      ):{" "}
                     </span>
                     <span className="font-semibold text-rose-500">
                       {analysis.keyLevels.resistance

@@ -72,13 +72,13 @@ export const LANDING_TUTORIALS: TutorialItem[] = [
     steps: [
       "Masuk ke halaman Financial Market (pilih tab Saham atau Kripto).",
       "Pada section HanFin Market Pulse, Pilih simbol aset yang ingin dianalisis.",
-      "Pilih strategi trading Anda: Scalping, Day Trading, Swing Trade, atau Investing.",
+      "Pilih strategi trading Anda: Scalping, Day Trading, Swing Trade, atau Macro Swing.",
       "Pilih indikator teknikal sesuai preferensi Anda dari kategori Trend, Momentum, dan Volume.",
       "Klik 'Jalankan Analisis AI' untuk memulai analisa, lalu tunggu hasilnya.",
     ],
     benefits: [
       "Mengotomatisasi analisis teknikal multi-indikator tanpa rumus manual.",
-      "Fleksibel mendukung 4 pilihan gaya trading (Scalping, Day Trading, Swing Trade, dan Investing).",
+      "Fleksibel mendukung 4 pilihan gaya trading (Scalping, Day Trading, Swing Trade, dan Macro Swing).",
       "Menjaga disiplin modal dengan proteksi rasio Risk-to-Reward minimal 1 : 3 serta penyaringan otomatis sinyal 'Wait & See'.",
     ],
   },

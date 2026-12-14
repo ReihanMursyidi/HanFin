@@ -16,31 +16,23 @@ const historyLimit = 100;
 const storedAnalysisResultSchema = aiAnalysisResponseSchema.extend({
   recommendationReason: z.string().optional(),
   atrValue: z.number().nullable(),
-  pdiValue: z.number().nullable().optional(),
-  mdiValue: z.number().nullable().optional(),
-  anchorFastValue: z.number().nullable().optional(),
-  anchorSlowValue: z.number().nullable().optional(),
   vwapValue: z.number().nullable().optional(),
   buyVotes: z.number().optional(),
   sellVotes: z.number().optional(),
+  requiredConfirmations: z.number().optional(),
   signalStatus: z
     .enum([
       "approved",
       "approved_sideways",
-      "rejected_against_major_trend",
-      "wait_for_major_trend",
-      "wait_for_execution_signal",
-      "wait_for_weak_adx",
+      "wait_for_rsi_extreme",
+      "wait_for_trend_confirmation",
+      "wait_for_signal_confirmation",
+      "rejected_against_trend",
       "wait_for_momentum_reversal",
-      "wait_for_anchor_rsi_extreme",
       "rejected_invalid_risk_setup",
     ])
     .optional(),
   signalMode: z.enum(["SIDEWAYS_BOUNCE"]).optional(),
-  anchorTrend: z.enum(["Bullish", "Bearish", "Neutral"]).optional(),
-  anchorTrendMethod: z.string().optional(),
-  anchorTimeframe: z.string().optional(),
-  executionTimeframe: z.string().optional(),
   stopMethod: z.enum(["atr", "static_percentage"]).optional(),
   targetPrices: z
     .object({

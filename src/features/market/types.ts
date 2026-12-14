@@ -84,12 +84,12 @@ export const TRADING_STRATEGIES = [
   "scalping",
   "day_trading",
   "swing_trading",
-  "investing",
+  "macro_swing",
 ] as const;
 export type TradingStrategy = (typeof TRADING_STRATEGIES)[number];
 
 // Kategori Indikator AI Agent
-export const TREND_INDICATORS = ["SMA", "EMA", "ADX"] as const;
+export const TREND_INDICATORS = ["SMA", "EMA"] as const;
 export type TrendIndicator = (typeof TREND_INDICATORS)[number];
 
 export const MOMENTUM_INDICATORS = ["RSI", "MACD", "STOCHASTIC"] as const;
@@ -118,37 +118,37 @@ export interface AIAnalysisResponse {
   recommendationReason: string;
   recommendation: "Beli" | "Jual" | "Tahan" | "Wait & See";
   riskLevel: "Sangat Rendah" | "Rendah" | "Sedang" | "Tinggi" | "Sangat Tinggi";
+  timeframe?: string;
+  atrMultiplier?: number;
   atrValue: number | null;
+  fastMAPeriod?: number;
+  entryMAPeriod?: number;
+  volumeProfileLookback?: number;
+  volumeProfileBins?: number;
+  volumeProfileValueAreaPct?: number;
+  volumeConfirmed?: boolean;
+  latestVolume?: number | null;
+  volumeMA20?: number | null;
   lastClose?: number | null;
-  adxValue?: number | null;
-  adxThreshold?: number | null;
-  pdiValue?: number | null;
-  mdiValue?: number | null;
   rsiValue?: number | null;
   macdHistogram?: number | null;
   stochK?: number | null;
   fastValue?: number | null;
   slowValue?: number | null;
-  anchorFastValue?: number | null;
-  anchorSlowValue?: number | null;
   vwapValue?: number | null;
   buyVotes?: number;
   sellVotes?: number;
+  requiredConfirmations?: number;
+  signalMode?: "SIDEWAYS_BOUNCE";
   signalStatus?:
     | "approved"
     | "approved_sideways"
-    | "rejected_against_major_trend"
-    | "wait_for_major_trend"
-    | "wait_for_execution_signal"
-    | "wait_for_weak_adx"
+    | "wait_for_rsi_extreme"
+    | "wait_for_trend_confirmation"
+    | "wait_for_signal_confirmation"
+    | "rejected_against_trend"
     | "wait_for_momentum_reversal"
-    | "wait_for_anchor_rsi_extreme"
     | "rejected_invalid_risk_setup";
-  signalMode?: "SIDEWAYS_BOUNCE";
-  anchorTrend?: "Bullish" | "Bearish" | "Neutral";
-  anchorTrendMethod?: string;
-  anchorTimeframe?: string;
-  executionTimeframe?: string;
   stopMethod?: "atr" | "static_percentage";
   targetPrices?: {
     orderType?: "MARKET" | "LIMIT";
@@ -212,10 +212,10 @@ export interface AIAnalysisHistoryEntry {
   id: string;
   symbol: string;
   asset_type: AssetType;
-  strategy: TradingStrategy;
+  strategy: TradingStrategy | "investing";
   timeframe: string;
   currency: Currency;
-  trend_indicator: TrendIndicator;
+  trend_indicator: string;
   momentum_indicator: MomentumIndicator;
   volume_indicator: VolumeIndicator;
   recommendation: AIAnalysisResponse["recommendation"];

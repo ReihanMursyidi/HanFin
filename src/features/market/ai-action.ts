@@ -91,7 +91,7 @@ async function analyzePreparedContext(
           symbol: request.symbol,
           asset_type: request.asset_type,
           strategy: request.strategy,
-          timeframe: context.timeframe.execution,
+          timeframe: context.timeframe,
           currency,
           trend_indicator: request.trend_indicator,
           momentum_indicator: request.momentum_indicator,
@@ -106,30 +106,29 @@ async function analyzePreparedContext(
               momentum_indicator: request.momentum_indicator,
               volume_indicator: request.volume_indicator,
             },
-            anchorTimeframe: context.timeframe.anchor,
-            executionTimeframe: context.timeframe.execution,
+            timeframe: context.timeframe,
             marketDataSource: context.marketDataSource,
-            anchorIndicators: context.anchorTechData.trend,
             indicators: context.techData,
-            adxFilter: {
-              ...context.anchorTechData.adx,
-              timeframe: context.timeframe.anchor,
+            volumeProfileSettings: {
+              lookbackDepth: context.candleLimit,
+              rows: context.volumeProfileRows,
+              valueAreaPct: context.volumeProfileValueAreaPct / 100,
             },
-            anchorVolumeProfile: context.anchorTechData.volumeProfile,
-            anchorKeyLevels: context.anchorTechData.keyLevels,
+            volumeProfile: context.techData.volumeProfile,
+            keyLevels: context.techData.keyLevels,
             atrValue: context.convertedAtrValue,
             riskParameters: {
-              atrMode: "1.0x",
+              atrMultiplier: context.atrMultiplier,
               riskRewardRatio: context.riskRewardRatio,
             },
+            volumeConfirmation: context.volumeConfirmation,
             stopMethod: analysisResult.stopMethod,
           },
           candle_snapshot: {
-            anchor: context.anchorCandles,
-            execution: context.executionCandles,
+            timeframe: context.timeframe,
+            candles: context.candles,
           },
-          candle_count:
-            context.anchorCandles.length + context.executionCandles.length,
+          candle_count: context.candles.length,
         });
 
       if (saveError) {

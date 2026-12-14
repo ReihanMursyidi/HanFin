@@ -82,7 +82,7 @@ export const LANDING_FEATURES: LandingFeature[] = [
     title: "AI Predictor – Analisis Teknikal",
     icon: Activity,
     description:
-      "Dapatkan analisis berbasis indikator teknikal seperti SMA, EMA, ADX, RSI, MACD, Stochastic, OBV, dan VWAP, disesuaikan dengan strategi trading Anda – mulai dari scalping harian hingga investasi jangka panjang.",
+      "Dapatkan analisis berbasis indikator teknikal seperti SMA, EMA, RSI, MACD, Stochastic, OBV, dan VWAP, disesuaikan dengan strategi trading Anda pada satu timeframe.",
     highlights: [
       "Indikator tren, momentum, dan volume",
       "Rekomendasi Beli / Jual / Tahan dari AI",

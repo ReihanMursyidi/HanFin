@@ -63,16 +63,11 @@ export function validateSingleMomentum(
   highPrices: number[],
   lowPrices: number[],
   closePrices: number[],
-  volumes: number[],
   momentumIndicator: MomentumIndicator,
 ): MomentumReversalValidation {
   const candleCount = closePrices.length;
   const minimumCandleCount =
-    momentumIndicator === "MACD"
-      ? 36
-      : momentumIndicator === "RSI"
-        ? 34
-        : 20;
+    momentumIndicator === "MACD" ? 36 : momentumIndicator === "RSI" ? 34 : 20;
   if (
     !["LONG", "SHORT"].includes(direction) ||
     !MOMENTUM_INDICATORS.includes(momentumIndicator) ||
@@ -80,8 +75,7 @@ export function validateSingleMomentum(
     openPrices.length !== candleCount ||
     highPrices.length !== candleCount ||
     lowPrices.length !== candleCount ||
-    volumes.length !== candleCount ||
-    [openPrices, highPrices, lowPrices, closePrices, volumes].some((prices) =>
+    [openPrices, highPrices, lowPrices, closePrices].some((prices) =>
       prices.some((price) => !Number.isFinite(price)),
     ) ||
     closePrices.some(
@@ -93,25 +87,12 @@ export function validateSingleMomentum(
         highPrices[index] < openPrices[index] ||
         highPrices[index] < close ||
         lowPrices[index] > openPrices[index] ||
-        lowPrices[index] > close ||
-        volumes[index] < 0,
+        lowPrices[index] > close,
     )
   ) {
     return {
       isValid: false,
-      reason: `Data OHLCV tidak valid atau belum cukup; indikator ${momentumIndicator} membutuhkan minimal ${minimumCandleCount} candle dengan harga dan volume lengkap.`,
-    };
-  }
-
-  const recentVolumes = volumes.slice(-20);
-  const averageVolume =
-    recentVolumes.reduce((sum, volume) => sum + volume, 0) /
-    recentVolumes.length;
-  const latestVolume = volumes[volumes.length - 1];
-  if (latestVolume <= averageVolume) {
-    return {
-      isValid: false,
-      reason: `Sinyal ${direction} ditolak: volume candle terakhir (${latestVolume}) tidak lebih besar dari SMA volume 20 (${averageVolume.toFixed(2)}).`,
+      reason: `Data OHLC tidak valid atau belum cukup; indikator ${momentumIndicator} membutuhkan minimal ${minimumCandleCount} candle.`,
     };
   }
 
@@ -205,40 +186,30 @@ export function validateSingleMomentum(
       };
     }
 
-    if (
-      direction === "LONG" &&
-      latest.macd <= latest.signal
-    ) {
+    if (direction === "LONG" && latest.macd <= latest.signal) {
       return {
         isValid: false,
         reason: "LONG ditolak: garis MACD belum berada di atas garis Signal.",
       };
     }
-    if (
-      direction === "SHORT" &&
-      latest.macd >= latest.signal
-    ) {
+    if (direction === "SHORT" && latest.macd >= latest.signal) {
       return {
         isValid: false,
         reason: "SHORT ditolak: garis MACD belum berada di bawah garis Signal.",
       };
     }
-    if (
-      direction === "LONG" &&
-      latest.histogram <= previous.histogram
-    ) {
+    if (direction === "LONG" && latest.histogram <= previous.histogram) {
       return {
         isValid: false,
-        reason: "LONG ditolak: histogram MACD tidak menguat pada candle terakhir.",
+        reason:
+          "LONG ditolak: histogram MACD tidak menguat pada candle terakhir.",
       };
     }
-    if (
-      direction === "SHORT" &&
-      latest.histogram >= previous.histogram
-    ) {
+    if (direction === "SHORT" && latest.histogram >= previous.histogram) {
       return {
         isValid: false,
-        reason: "SHORT ditolak: histogram MACD tidak menguat ke bawah pada candle terakhir.",
+        reason:
+          "SHORT ditolak: histogram MACD tidak menguat ke bawah pada candle terakhir.",
       };
     }
   } else if (momentumIndicator === "RSI") {
@@ -254,19 +225,13 @@ export function validateSingleMomentum(
 
     const isRsiRising = latestRsi > previousRsi;
     const isRsiFalling = latestRsi < previousRsi;
-    if (
-      direction === "LONG" &&
-      (!(latestRsi < 75) || !isRsiRising)
-    ) {
+    if (direction === "LONG" && (!(latestRsi < 75) || !isRsiRising)) {
       return {
         isValid: false,
         reason: `LONG ditolak: RSI ${latestRsi.toFixed(2)} tidak memenuhi syarat (< 75 dan berbalik naik).`,
       };
     }
-    if (
-      direction === "SHORT" &&
-      (!(latestRsi > 25) || !isRsiFalling)
-    ) {
+    if (direction === "SHORT" && (!(latestRsi > 25) || !isRsiFalling)) {
       return {
         isValid: false,
         reason: `SHORT ditolak: RSI ${latestRsi.toFixed(2)} tidak memenuhi syarat (> 25 dan berbalik turun).`,
@@ -300,9 +265,7 @@ export function validateSingleMomentum(
       close: closePrices,
       period: 14,
       signalPeriod: 3,
-    }).filter(
-      (value) => Number.isFinite(value.k) && Number.isFinite(value.d),
-    );
+    }).filter((value) => Number.isFinite(value.k) && Number.isFinite(value.d));
     if (stochasticValues.length < 1) {
       return {
         isValid: false,
@@ -317,10 +280,7 @@ export function validateSingleMomentum(
         reason: `LONG ditolak: Stochastic %K ${latestStochastic.k.toFixed(2)} berada di zona overbought (>= 80).`,
       };
     }
-    if (
-      direction === "LONG" &&
-      latestStochastic.k <= latestStochastic.d
-    ) {
+    if (direction === "LONG" && latestStochastic.k <= latestStochastic.d) {
       return {
         isValid: false,
         reason: "LONG ditolak: Stochastic belum mengonfirmasi arah bullish.",
@@ -332,10 +292,7 @@ export function validateSingleMomentum(
         reason: `SHORT ditolak: Stochastic %K ${latestStochastic.k.toFixed(2)} berada di zona oversold (<= 20).`,
       };
     }
-    if (
-      direction === "SHORT" &&
-      latestStochastic.k >= latestStochastic.d
-    ) {
+    if (direction === "SHORT" && latestStochastic.k >= latestStochastic.d) {
       return {
         isValid: false,
         reason: "SHORT ditolak: Stochastic belum mengonfirmasi arah bearish.",
@@ -348,4 +305,3 @@ export function validateSingleMomentum(
     reason: "Validasi momentum dan reversal lolos.",
   };
 }
-

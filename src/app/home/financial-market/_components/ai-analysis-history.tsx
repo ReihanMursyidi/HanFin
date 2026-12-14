@@ -78,7 +78,8 @@ const STRATEGY_LABELS: Record<AIAnalysisHistoryEntry["strategy"], string> = {
   scalping: "Scalping",
   day_trading: "Day Trading",
   swing_trading: "Swing Trading",
-  investing: "Investing",
+  macro_swing: "Macro Swing",
+  investing: "Investing (riwayat lama)",
 };
 
 type HistoryFilters = {
@@ -284,10 +285,7 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
             </CardTitle>
             <p className="mt-1 text-xs text-muted-foreground">
               {formatDate(entry.created_at)} · {STRATEGY_LABELS[entry.strategy]}{" "}
-              ·{" "}
-              {analysis.anchorTimeframe && analysis.executionTimeframe
-                ? `Tren utama ${analysis.anchorTimeframe} · Titik transaksi ${analysis.executionTimeframe}`
-                : `Timeframe ${entry.timeframe}`}
+              · Timeframe {analysis.timeframe ?? entry.timeframe}
             </p>
           </div>
           <div className="flex items-center gap-2 text-xs">
@@ -324,7 +322,9 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
 
         <div className="grid grid-cols-2 gap-2 rounded-md bg-muted/30 p-3 text-xs sm:grid-cols-4">
           <div>
-            <p className="text-muted-foreground">ATR (14 RMA)</p>
+            <p className="text-muted-foreground">
+              ATR (14) · {analysis.timeframe ?? entry.timeframe}
+            </p>
             <p className="mt-1 font-semibold">
               {analysis.atrValue === null
                 ? "Tidak tersedia"
@@ -390,15 +390,9 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
                   : formatMarketPrice(analysis.lastClose, entry.currency)}
               </p>
               <p>
-                ADX ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
-                {analysis.adxValue == null
-                  ? "tidak tersedia"
-                  : `${analysis.adxValue.toFixed(2)} / ${analysis.adxThreshold?.toFixed(2) ?? "-"}`}
-                {" · "}+DI {analysis.pdiValue?.toFixed(2) ?? "-"} · -DI{" "}
-                {analysis.mdiValue?.toFixed(2) ?? "-"}
-              </p>
-              <p>
-                Fast / slow ({analysis.executionTimeframe ?? "Execution"}):{" "}
+                Fast MA ({analysis.fastMAPeriod ?? "-"}) / Entry MA (
+                {analysis.entryMAPeriod ?? "-"}) (
+                {analysis.timeframe ?? entry.timeframe}):{" "}
                 {analysis.fastValue == null
                   ? "-"
                   : formatMarketPrice(analysis.fastValue, entry.currency)}{" "}
@@ -407,68 +401,89 @@ function AnalysisHistoryCard({ entry }: { entry: AIAnalysisHistoryEntry }) {
                   ? "-"
                   : formatMarketPrice(analysis.slowValue, entry.currency)}
               </p>
-              {analysis.anchorFastValue != null &&
-                analysis.anchorSlowValue != null && (
+              <p>
+                Syarat wajib Trend + Momentum: LONG {analysis.buyVotes ?? "-"} /{" "}
+                {analysis.requiredConfirmations ?? (analysis.timeframe ? 2 : 4)}{" "}
+                · SHORT {analysis.sellVotes ?? "-"} /{" "}
+                {analysis.requiredConfirmations ?? (analysis.timeframe ? 2 : 4)}
+              </p>
+              {analysis.volumeConfirmed != null && (
+                <p>
+                  Volume MA20:{" "}
+                  {analysis.latestVolume == null
+                    ? "volume terakhir tidak tersedia"
+                    : analysis.latestVolume.toFixed(2)}{" "}
+                  /{" "}
+                  {analysis.volumeMA20 == null
+                    ? "MA20 tidak tersedia"
+                    : analysis.volumeMA20.toFixed(2)}
+                  {" · "}
+                  {analysis.volumeConfirmed
+                    ? "terkonfirmasi, MARKET"
+                    : "belum terkonfirmasi, LIMIT"}
+                </p>
+              )}
+              {analysis.atrValue != null && analysis.atrMultiplier != null && (
+                <p>
+                  Buffer stop-loss / batas entry:{" "}
+                  {formatCurrencyWithTrailingSymbol(
+                    analysis.atrValue * analysis.atrMultiplier,
+                    entry.currency,
+                  )}{" "}
+                  ({analysis.atrMultiplier}× ATR)
+                </p>
+              )}
+              {analysis.volumeProfileLookback != null &&
+                analysis.volumeProfileBins != null && (
                   <p>
-                    Tren Anchor {analysis.anchorTrendMethod}:{" "}
-                    {formatMarketPrice(
-                      analysis.anchorFastValue,
-                      entry.currency,
-                    )}{" "}
-                    /{" "}
-                    {formatMarketPrice(
-                      analysis.anchorSlowValue,
-                      entry.currency,
-                    )}
+                    Volume Profile: {analysis.volumeProfileLookback} candle ·{" "}
+                    {analysis.volumeProfileBins} bins ·{" "}
+                    {analysis.volumeProfileValueAreaPct ?? "-"}% Value Area
                   </p>
                 )}
-              <p>
-                Suara sinyal: LONG {analysis.buyVotes ?? "-"} / 4 · SHORT{" "}
-                {analysis.sellVotes ?? "-"} / 4
-              </p>
               {entry.momentum_indicator === "RSI" &&
                 analysis.rsiValue != null && (
                   <p>
-                    RSI ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                    RSI ({analysis.timeframe ?? entry.timeframe}):{" "}
                     {analysis.rsiValue.toFixed(2)}
                   </p>
                 )}
               {entry.momentum_indicator === "MACD" &&
                 analysis.macdHistogram != null && (
                   <p>
-                    Histogram MACD ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                    Histogram MACD ({analysis.timeframe ?? entry.timeframe}):{" "}
                     {analysis.macdHistogram.toFixed(4)}
                   </p>
                 )}
               {entry.momentum_indicator === "STOCHASTIC" &&
                 analysis.stochK != null && (
                   <p>
-                    Stochastic %K ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                    Stochastic %K ({analysis.timeframe ?? entry.timeframe}):{" "}
                     {analysis.stochK.toFixed(2)}
                   </p>
                 )}
               {entry.volume_indicator === "VWAP" &&
                 analysis.vwapValue != null && (
                   <p>
-                    VWAP ({analysis.executionTimeframe ?? "Execution"}):{" "}
+                    VWAP ({analysis.timeframe ?? entry.timeframe}):{" "}
                     {formatMarketPrice(analysis.vwapValue, entry.currency)}
                   </p>
                 )}
               <p>
-                Support ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                Support ({analysis.timeframe ?? entry.timeframe}):{" "}
                 {analysis.keyLevels.support
                   .map((value) => formatMarketPrice(value, entry.currency))
                   .join(" · ")}
               </p>
               <p>
-                Resistance ({analysis.anchorTimeframe ?? "Anchor"}):{" "}
+                Resistance ({analysis.timeframe ?? entry.timeframe}):{" "}
                 {analysis.keyLevels.resistance
                   .map((value) => formatMarketPrice(value, entry.currency))
                   .join(" · ")}
               </p>
               {analysis.volumeProfile && (
                 <p className="sm:col-span-2">
-                  Volume Profile ({analysis.anchorTimeframe ?? "Anchor"}): VAL{" "}
+                  Volume Profile ({analysis.timeframe ?? entry.timeframe}): VAL{" "}
                   {formatMarketPrice(
                     analysis.volumeProfile.val,
                     entry.currency,
@@ -579,9 +594,7 @@ export function AIAnalysisHistory({
       const searchableText = [
         entry.symbol,
         assetName,
-        entry.analysis_result.anchorTimeframe,
-        entry.analysis_result.executionTimeframe,
-        entry.analysis_result.anchorTrend,
+        entry.analysis_result.timeframe,
         entry.asset_type === "crypto" ? "Kripto" : "Saham",
         entry.strategy,
         STRATEGY_LABELS[entry.strategy],
@@ -644,7 +657,7 @@ export function AIAnalysisHistory({
           </CardContent>
         </Card>
         {(
-          ["scalping", "day_trading", "swing_trading", "investing"] as const
+          ["scalping", "day_trading", "swing_trading", "macro_swing"] as const
         ).map((strategy) => {
           const metric = strategyMetrics[strategy];
           const isSelected = selectedStrategy === strategy;

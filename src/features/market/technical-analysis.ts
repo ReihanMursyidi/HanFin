@@ -1,24 +1,23 @@
 export {
-  analyzeAnchorDMI,
   calculateTechnicalIndicators,
   calculateVolumeProfile,
-  getStrategyADXSettings,
+  getStrategyAnalysisSettings,
+  getStrategyATRMultiplier,
   getStrategyTrendPeriods,
 } from "./technical-indicators";
-export type {
-  AnchorAnalysisMethod,
-  AnchorDMIResult,
-  TechnicalAnalysisResult,
-  TrendCalculationOptions,
-} from "./technical-indicators";
+export type { TechnicalAnalysisResult } from "./technical-indicators";
 export type { VolumeProfileResult } from "./types";
 export { validateSingleMomentum } from "./momentum-validation";
-export { calculateOptimalEntry } from "./optimal-entry";
+export {
+  calculateOptimalEntry,
+  determineEntryExecution,
+} from "./optimal-entry";
 export { calculateOptimalEntryFromSL } from "./optimal-entry";
 export { validateProximityToSR } from "./optimal-entry";
 export { calculateAntiHuntSL } from "./anti-hunt-stop-loss";
 export type {
   OptimalEntryDirection,
+  EntryExecutionResult,
   OptimalEntryMethod,
   OptimalEntryResult,
   OptimalEntryFromSLResult,
