@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LogOut, Settings, UserCircle } from "lucide-react";
+import { Bell, LogOut, Settings, UserCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -79,6 +79,14 @@ export function UserProfile() {
           >
             <Settings className="mr-2 size-4" />
             <span>Personalisasi</span>
+          </DropdownMenuItem>
+
+          <DropdownMenuItem
+            onClick={() => router.push("/home/settings/notifications")}
+            className="cursor-pointer"
+          >
+            <Bell className="mr-2 size-4" />
+            <span>Notifikasi Telegram</span>
           </DropdownMenuItem>
 
           <DropdownMenuSeparator />

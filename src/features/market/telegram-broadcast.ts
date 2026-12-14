@@ -87,10 +87,7 @@ function normalizeStrategy(strategy: string): TradingStrategy | undefined {
 }
 
 function isValidChatId(chatId: unknown): chatId is string {
-  return (
-    typeof chatId === "string" &&
-    (/^-?\d+$/.test(chatId.trim()) || /^@[A-Za-z0-9_]{5,}$/.test(chatId.trim()))
-  );
+  return typeof chatId === "string" && /^-?\d+$/.test(chatId.trim());
 }
 
 function getTelegramCredentials() {
