@@ -1,4 +1,26 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "crons": [
+    {
+      "path": "/api/cron/telegram-signals?strategy=scalping",
+      "schedule": "2,17,32,47 * * * *"
+    },
+    {
+      "path": "/api/cron/telegram-signals?strategy=day_trading",
+      "schedule": "5 * * * *"
+    },
+    {
+      "path": "/api/cron/telegram-signals?strategy=swing_trading",
+      "schedule": "8 0,4,8,12,16,20 * * *"
+    },
+    {
+      "path": "/api/cron/telegram-signals?strategy=macro_swing",
+      "schedule": "12 10 * * *"
+    },
+    {
+      "path": "/api/cron/telegram-signals?strategy=macro_swing",
+      "schedule": "12 0 * * *"
+    }
+  ]
 }

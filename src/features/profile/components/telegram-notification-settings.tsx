@@ -28,6 +28,10 @@ import {
   unlinkTelegramAccount,
   type TelegramNotificationSettings as Settings,
 } from "../telegram-notification-action";
+import {
+  TELEGRAM_INSTRUMENTS,
+  type TelegramInstrument,
+} from "@/features/market/telegram-instruments";
 
 const STRATEGY_OPTIONS: {
   value: TradingStrategy;
@@ -51,6 +55,8 @@ export function TelegramNotificationSettings({
   const [strategies, setStrategies] = useState<TradingStrategy[]>(
     initialSettings.strategies,
   );
+  const [symbols, setSymbols] = useState<string[]>(initialSettings.symbols);
+  const [instrumentQuery, setInstrumentQuery] = useState("");
   const [pairingUrl, setPairingUrl] = useState<string | null>(null);
 
   const settingsQuery = useQuery({
@@ -67,6 +73,7 @@ export function TelegramNotificationSettings({
         ...settings,
         enabled,
         strategies,
+        symbols,
       });
       toast.success("Pengaturan notifikasi berhasil disimpan.");
       router.refresh();
@@ -97,10 +104,12 @@ export function TelegramNotificationSettings({
       setPairingUrl(null);
       setEnabled(false);
       setStrategies([]);
+      setSymbols([]);
       queryClient.setQueryData(["telegramNotificationSettings"], {
         enabled: false,
         linked: false,
         strategies: [],
+        symbols: [],
       });
       toast.success("Akun Telegram berhasil dilepas.");
       router.refresh();
@@ -117,6 +126,7 @@ export function TelegramNotificationSettings({
     if (result.data) {
       setEnabled(result.data.enabled);
       setStrategies(result.data.strategies);
+      setSymbols(result.data.symbols);
       if (result.data.linked) setPairingUrl(null);
     }
   };
@@ -127,6 +137,28 @@ export function TelegramNotificationSettings({
         ? current.filter((value) => value !== strategy)
         : [...current, strategy],
     );
+  };
+
+  const toggleInstrument = (symbol: string) => {
+    setSymbols((current) =>
+      current.includes(symbol)
+        ? current.filter((value) => value !== symbol)
+        : [...current, symbol],
+    );
+  };
+
+  const setInstrumentGroup = (
+    assetType: TelegramInstrument["assetType"],
+    selected: boolean,
+  ) => {
+    const groupSymbols = TELEGRAM_INSTRUMENTS.filter(
+      (instrument) => instrument.assetType === assetType,
+    ).map((instrument) => instrument.symbol);
+
+    setSymbols((current) => {
+      if (selected) return [...new Set([...current, ...groupSymbols])];
+      return current.filter((symbol) => !groupSymbols.includes(symbol));
+    });
   };
 
   const isPending =
@@ -215,21 +247,126 @@ export function TelegramNotificationSettings({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Filter strategi trading</CardTitle>
-          <CardDescription>
-            Pilih strategi yang sinyal APPROVED-nya ingin dikirim ke Telegram.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            className="space-y-5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              saveMutation.mutate({ enabled, strategies });
-            }}
-          >
+      <form
+        className="space-y-6"
+        onSubmit={(event) => {
+          event.preventDefault();
+          saveMutation.mutate({ enabled, strategies, symbols });
+        }}
+      >
+        <Card>
+          <CardHeader>
+            <CardTitle>Instrumen yang dipantau</CardTitle>
+            <CardDescription>
+              Pilih saham dan crypto yang ingin dipantau. Default-nya tidak ada
+              instrumen terpilih.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm font-medium">
+                {symbols.length} dari {TELEGRAM_INSTRUMENTS.length} instrumen
+                dipilih
+              </p>
+              <input
+                type="search"
+                value={instrumentQuery}
+                onChange={(event) => setInstrumentQuery(event.target.value)}
+                placeholder="Cari ticker atau nama instrumen"
+                aria-label="Cari instrumen"
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm sm:max-w-xs"
+              />
+            </div>
+
+            {(["crypto", "stocks"] as const).map((assetType) => {
+              const instruments = TELEGRAM_INSTRUMENTS.filter((instrument) => {
+                if (instrument.assetType !== assetType) return false;
+                const query = instrumentQuery.trim().toLowerCase();
+                return (
+                  !query ||
+                  instrument.symbol.toLowerCase().includes(query) ||
+                  instrument.name.toLowerCase().includes(query)
+                );
+              });
+              const groupSymbols = TELEGRAM_INSTRUMENTS.filter(
+                (instrument) => instrument.assetType === assetType,
+              ).map((instrument) => instrument.symbol);
+              const selectedInGroup = groupSymbols.filter((symbol) =>
+                symbols.includes(symbol),
+              ).length;
+
+              return (
+                <fieldset
+                  key={assetType}
+                  className="space-y-3"
+                  disabled={isPending}
+                >
+                  <legend className="text-sm font-semibold">
+                    {assetType === "crypto" ? "Crypto" : "Saham"} (
+                    {selectedInGroup}/{groupSymbols.length})
+                  </legend>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setInstrumentGroup(assetType, true)}
+                    >
+                      Pilih semua
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setInstrumentGroup(assetType, false)}
+                    >
+                      Kosongkan
+                    </Button>
+                  </div>
+                  {instruments.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      Tidak ada instrumen yang cocok.
+                    </p>
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {instruments.map((instrument) => (
+                        <label
+                          key={instrument.symbol}
+                          className="flex cursor-pointer items-start gap-3 rounded-xl border p-3"
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-1 size-4 accent-primary"
+                            checked={symbols.includes(instrument.symbol)}
+                            onChange={() => toggleInstrument(instrument.symbol)}
+                          />
+                          <span className="min-w-0">
+                            <span className="block font-medium">
+                              {instrument.symbol}
+                            </span>
+                            <span className="block truncate text-sm text-muted-foreground">
+                              {instrument.name}
+                            </span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </fieldset>
+              );
+            })}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Filter strategi trading</CardTitle>
+            <CardDescription>
+              Hanya sinyal APPROVED untuk instrumen dan strategi yang dipilih
+              akan dikirim ke Telegram.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-4">
               <input
                 type="checkbox"
@@ -279,9 +416,9 @@ export function TelegramNotificationSettings({
               {saveMutation.isPending && <Loader2 className="animate-spin" />}
               Simpan pengaturan
             </Button>
-          </form>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      </form>
     </div>
   );
 }

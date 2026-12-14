@@ -8,6 +8,10 @@ import {
   TRADING_STRATEGIES,
   type TradingStrategy,
 } from "@/features/market/types";
+import {
+  TELEGRAM_INSTRUMENTS,
+  isTelegramInstrumentSymbol,
+} from "@/features/market/telegram-instruments";
 import { createClient } from "@/lib/supabase/server";
 import { hashTelegramLinkToken } from "./telegram-link-token";
 
@@ -16,12 +20,14 @@ const settingsSchema = z.object({
   strategies: z
     .array(z.enum(TRADING_STRATEGIES))
     .max(TRADING_STRATEGIES.length),
+  symbols: z.array(z.string()).max(TELEGRAM_INSTRUMENTS.length),
 });
 
 export interface TelegramNotificationSettings {
   enabled: boolean;
   linked: boolean;
   strategies: TradingStrategy[];
+  symbols: string[];
 }
 
 function isValidTelegramChatId(value: unknown): value is string {
@@ -53,7 +59,9 @@ export async function getTelegramNotificationSettings(): Promise<TelegramNotific
 
   const { data, error } = await supabase
     .from("user_profiles")
-    .select("telegram_enabled, telegram_chat_id, telegram_strategies")
+    .select(
+      "telegram_enabled, telegram_chat_id, telegram_strategies, telegram_symbols",
+    )
     .eq("id", user.id)
     .maybeSingle();
 
@@ -64,6 +72,9 @@ export async function getTelegramNotificationSettings(): Promise<TelegramNotific
     linked: isValidTelegramChatId(data?.telegram_chat_id),
     strategies: Array.isArray(data?.telegram_strategies)
       ? data.telegram_strategies.filter(isTradingStrategy)
+      : [],
+    symbols: Array.isArray(data?.telegram_symbols)
+      ? data.telegram_symbols.filter(isTelegramInstrumentSymbol)
       : [],
   };
 }
@@ -78,13 +89,24 @@ function isTradingStrategy(value: unknown): value is TradingStrategy {
 export async function saveTelegramNotificationSettings(input: {
   enabled: boolean;
   strategies: TradingStrategy[];
+  symbols: string[];
 }): Promise<void> {
-  const { enabled, strategies } = settingsSchema.parse(input);
+  const parsed = settingsSchema.parse(input);
+  const { enabled, strategies } = parsed;
+  const symbols = [...new Set(parsed.symbols)];
   const { supabase, user } = await getAuthenticatedUser();
 
+  if (symbols.some((symbol) => !isTelegramInstrumentSymbol(symbol))) {
+    throw new Error("Daftar instrumen notifikasi tidak valid.");
+  }
   if (enabled && strategies.length === 0) {
     throw new Error(
       "Pilih minimal satu strategi untuk mengaktifkan notifikasi.",
+    );
+  }
+  if (enabled && symbols.length === 0) {
+    throw new Error(
+      "Pilih minimal satu instrumen untuk mengaktifkan notifikasi.",
     );
   }
 
@@ -105,6 +127,7 @@ export async function saveTelegramNotificationSettings(input: {
     id: user.id,
     telegram_enabled: enabled,
     telegram_strategies: strategies,
+    telegram_symbols: symbols,
     updated_at: new Date().toISOString(),
   });
 
@@ -151,6 +174,7 @@ export async function unlinkTelegramAccount(): Promise<void> {
       telegram_chat_id: null,
       telegram_enabled: false,
       telegram_strategies: [],
+      telegram_symbols: [],
       telegram_link_token_hash: null,
       telegram_link_expires_at: null,
       updated_at: new Date().toISOString(),

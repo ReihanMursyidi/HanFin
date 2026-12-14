@@ -120,7 +120,7 @@ export function AiPredictorCard({
   );
 
   const [strategy, setStrategy] = useState<TradingStrategy>("swing_trading");
-  const [trend, setTrend] = useState<TrendIndicator>("SMA");
+  const [trend, setTrend] = useState<TrendIndicator>("EMA");
   const [momentum, setMomentum] = useState<MomentumIndicator>("RSI");
   const [volume, setVolume] = useState<VolumeIndicator>("OBV");
 

@@ -14,12 +14,12 @@ export default async function TelegramNotificationsPage() {
           Notifikasi Telegram
         </h1>
         <p className="text-muted-foreground">
-          Tautkan Telegram dan tentukan strategi trading yang sinyalnya ingin
-          kamu terima.
+          Tautkan Telegram, lalu pilih instrumen dan strategi trading yang
+          sinyalnya ingin kamu terima.
         </p>
       </header>
       <TelegramNotificationSettings
-        key={`${settings.linked}-${settings.enabled}-${settings.strategies.join(",")}`}
+        key={`${settings.linked}-${settings.enabled}-${settings.strategies.join(",")}-${settings.symbols.join(",")}`}
         initialSettings={settings}
       />
     </div>

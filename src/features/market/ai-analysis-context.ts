@@ -12,6 +12,11 @@ import {
 } from "./market-data";
 import { getStockChartData } from "./stock-market-data";
 import {
+  filterClosedCandles,
+  getCandleCloseTime,
+  getTimeframeDuration,
+} from "./closed-candles";
+import {
   validateSingleMomentum,
   calculateTechnicalIndicators,
   getStrategyAnalysisSettings,
@@ -82,6 +87,11 @@ export type MarketAnalysisContext = {
   atrMultiplier: number;
 };
 
+export interface PrepareAnalysisContextOptions {
+  requireClosedCandles?: boolean;
+  now?: Date;
+}
+
 export function getAIAnalysisFailureReason(
   error: unknown,
 ): AIAnalysisFailureReason {
@@ -111,12 +121,15 @@ export function getAIAnalysisFailureReason(
 export async function prepareAnalysisContext(
   request: AIAnalysisRequest,
   currency: Currency,
+  options: PrepareAnalysisContextOptions = {},
 ): Promise<MarketAnalysisContext> {
   const strategySettings = getStrategyAnalysisSettings(request.strategy);
   const timeframe = strategySettings.timeframe;
   const candleLimit = strategySettings.candleLimit;
+  const fetchLimit =
+    candleLimit + Number(options.requireClosedCandles === true);
   const getStockPeriodStart = (interval: StockInterval) => {
-    const tradingDays = candleLimit / STOCK_CANDLES_PER_TRADING_DAY[interval];
+    const tradingDays = fetchLimit / STOCK_CANDLES_PER_TRADING_DAY[interval];
     const calendarDays = Math.ceil(tradingDays * (7 / 5) * 1.25);
     return new Date(Date.now() - calendarDays * 24 * 60 * 60 * 1000)
       .toISOString()
@@ -132,14 +145,35 @@ export async function prepareAnalysisContext(
     candles = await getBybitLinearFuturesChartDataFresh(
       request.symbol,
       timeframe,
-      candleLimit,
+      fetchLimit,
     );
   } else {
     candles = await getStockChartData(
       request.symbol,
       getStockPeriodStart(timeframe),
       timeframe,
-    ).then((data) => data.slice(-candleLimit));
+    ).then((data) => data.slice(-fetchLimit));
+  }
+  if (options.requireClosedCandles) {
+    const now = options.now ?? new Date();
+    candles = filterClosedCandles(candles, request.asset_type, timeframe, now);
+    const latestClosedCandle = candles[candles.length - 1];
+    const latestCloseTime = latestClosedCandle
+      ? getCandleCloseTime(latestClosedCandle, request.asset_type, timeframe)
+      : null;
+    const timeframeDuration = getTimeframeDuration(timeframe);
+    const maxCandleAge =
+      timeframe === "1d" && request.asset_type === "stocks"
+        ? 4 * 24 * 60 * 60 * 1000
+        : (timeframeDuration ?? 24 * 60 * 60 * 1000) * 3;
+    if (
+      latestCloseTime === null ||
+      now.getTime() - latestCloseTime > maxCandleAge
+    ) {
+      throw new Error(
+        `Candle ${timeframe} terakhir untuk ${request.symbol} sudah usang atau belum tersedia.`,
+      );
+    }
   }
   if (candles.length < candleLimit) {
     throw new Error(
@@ -248,9 +282,10 @@ export async function prepareAnalysisContext(
         ? "Beli"
         : "Jual"
       : "Wait & See";
-  const fxRate = await getFreshExchangeRateUSDIDR();
   const baseCurrency: Currency =
     request.asset_type === "crypto" ? "USD" : "IDR";
+  const fxRate =
+    baseCurrency === currency ? 1 : await getFreshExchangeRateUSDIDR();
   const convertedCandles = candles.map((candle) => ({
     ...candle,
     open: convertCurrency(candle.open, baseCurrency, currency, fxRate),

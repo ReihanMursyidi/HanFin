@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ENVIRONMENT } from "@/config/environment";
 import { CURRENCIES } from "./types";
 import type { TradingStrategy } from "./types";
+import { isTelegramInstrumentSymbol } from "./telegram-instruments";
 
 const approvedSignalSchema = z.object({
   symbol: z.string().trim().min(1),
@@ -27,9 +28,10 @@ type NormalizedApprovedSignalData = Omit<ApprovedSignalData, "method"> & {
   method: TradingStrategy;
 };
 
-type TelegramRecipient = {
+type TelegramSubscription = {
   id: string;
   chatId: string;
+  symbols: string[];
 };
 
 type TelegramApiResponse = {
@@ -64,13 +66,8 @@ const STRATEGY_LABELS: Record<TradingStrategy, string> = {
   macro_swing: "Macro Swing",
 };
 
-const SIGNAL_DEDUPE_TTL_MS = 24 * 60 * 60 * 1000;
 const MESSAGE_INTERVAL_MS = 40;
 const MAX_TELEGRAM_ATTEMPTS = 3;
-const recentDeliveries = new Map<
-  string,
-  { expiresAt: number; recipientIds: Set<string> }
->();
 const inFlightBroadcasts = new Map<string, Promise<BroadcastResult>>();
 let messageQueue: Promise<void> = Promise.resolve();
 
@@ -103,16 +100,25 @@ function getTelegramCredentials() {
   return { token, supabaseUrl, serviceRoleKey };
 }
 
-async function loadTelegramRecipients(
-  method: TradingStrategy,
-): Promise<TelegramRecipient[]> {
-  const { supabaseUrl, serviceRoleKey } = getTelegramCredentials();
-  const supabase = createSupabaseClient(supabaseUrl, serviceRoleKey, {
+function createTelegramSupabaseClient(
+  supabaseUrl: string,
+  serviceRoleKey: string,
+) {
+  return createSupabaseClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+}
+
+async function loadTelegramSubscriptions(
+  method: TradingStrategy,
+): Promise<TelegramSubscription[]> {
+  const { supabaseUrl, serviceRoleKey } = getTelegramCredentials();
+  const supabase = createTelegramSupabaseClient(supabaseUrl, serviceRoleKey);
   const { data, error } = await supabase
     .from("user_profiles")
-    .select("id, telegram_enabled, telegram_chat_id, telegram_strategies")
+    .select(
+      "id, telegram_enabled, telegram_chat_id, telegram_strategies, telegram_symbols",
+    )
     .eq("telegram_enabled", true)
     .not("telegram_chat_id", "is", null);
 
@@ -129,13 +135,62 @@ async function loadTelegramRecipients(
         (strategy) =>
           typeof strategy === "string" &&
           normalizeStrategy(strategy) === method,
-      )
+      ) ||
+      !Array.isArray(profile.telegram_symbols)
     ) {
       return [];
     }
 
-    return [{ id: profile.id, chatId: profile.telegram_chat_id.trim() }];
+    return [
+      {
+        id: profile.id,
+        chatId: profile.telegram_chat_id.trim(),
+        symbols: profile.telegram_symbols.filter(isTelegramInstrumentSymbol),
+      },
+    ];
   });
+}
+
+export async function getTelegramSubscribedSymbols(
+  method: TradingStrategy,
+): Promise<string[]> {
+  const subscriptions = await loadTelegramSubscriptions(method);
+  return [
+    ...new Set(subscriptions.flatMap((subscription) => subscription.symbols)),
+  ];
+}
+
+async function claimTelegramDelivery(
+  supabase: ReturnType<typeof createTelegramSupabaseClient>,
+  signalKey: string,
+  userProfileId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc("claim_telegram_signal_delivery", {
+    p_signal_key: signalKey,
+    p_user_profile_id: userProfileId,
+  });
+  if (error) {
+    throw new Error(`Gagal mengunci pengiriman Telegram: ${error.message}`);
+  }
+  return data === true;
+}
+
+async function updateTelegramDelivery(
+  supabase: ReturnType<typeof createTelegramSupabaseClient>,
+  signalKey: string,
+  userProfileId: string,
+  status: "sent" | "failed",
+): Promise<void> {
+  const { error } = await supabase
+    .from("telegram_signal_deliveries")
+    .update({ status, updated_at: new Date().toISOString() })
+    .eq("signal_key", signalKey)
+    .eq("user_profile_id", userProfileId);
+  if (error) {
+    throw new Error(
+      `Gagal memperbarui status pengiriman Telegram: ${error.message}`,
+    );
+  }
 }
 
 function escapeHtml(value: string): string {
@@ -233,49 +288,69 @@ export async function broadcastApprovedSignal(
   }
   const signal = { ...parsedSignal, method };
   const signalKey = `${signal.symbol}_${signal.method}_${signal.direction}_${signal.timestamp}`;
-  const now = Date.now();
-
-  for (const [key, delivery] of recentDeliveries) {
-    if (delivery.expiresAt <= now) recentDeliveries.delete(key);
-  }
 
   const inFlight = inFlightBroadcasts.get(signalKey);
   if (inFlight) return inFlight;
 
-  const { token } = getTelegramCredentials();
+  const { token, supabaseUrl, serviceRoleKey } = getTelegramCredentials();
+  const supabase = createTelegramSupabaseClient(supabaseUrl, serviceRoleKey);
   const queuedBroadcast = enqueueBroadcast(async () => {
-    const recipients = await loadTelegramRecipients(signal.method);
-    const delivery = recentDeliveries.get(signalKey) ?? {
-      expiresAt: Date.now() + SIGNAL_DEDUPE_TTL_MS,
-      recipientIds: new Set(),
-    };
+    const recipients = (await loadTelegramSubscriptions(signal.method)).filter(
+      (recipient) => recipient.symbols.includes(signal.symbol),
+    );
     let sent = 0;
     let failed = 0;
     let alreadySent = 0;
     const message = formatSignalMessage(signal);
 
     for (const recipient of recipients) {
-      if (delivery.recipientIds.has(recipient.id)) {
+      let claimed: boolean;
+      try {
+        claimed = await claimTelegramDelivery(
+          supabase,
+          signalKey,
+          recipient.id,
+        );
+      } catch (error) {
+        failed++;
+        console.error(
+          `Telegram delivery claim failed for user profile ${recipient.id}:`,
+          error,
+        );
+        await delay(MESSAGE_INTERVAL_MS);
+        continue;
+      }
+
+      if (!claimed) {
         alreadySent++;
         continue;
       }
 
       try {
         await sendTelegramMessage(token, recipient.chatId, message);
-        delivery.recipientIds.add(recipient.id);
+        await updateTelegramDelivery(supabase, signalKey, recipient.id, "sent");
         sent++;
       } catch (error) {
         failed++;
+        try {
+          await updateTelegramDelivery(
+            supabase,
+            signalKey,
+            recipient.id,
+            "failed",
+          );
+        } catch (updateError) {
+          console.error(
+            `Telegram delivery status update failed for user profile ${recipient.id}:`,
+            updateError,
+          );
+        }
         console.error(
           `Telegram send failed for user profile ${recipient.id}:`,
           error,
         );
       }
       await delay(MESSAGE_INTERVAL_MS);
-    }
-
-    if (delivery.recipientIds.size > 0) {
-      recentDeliveries.set(signalKey, delivery);
     }
 
     return {
