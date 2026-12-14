@@ -32,6 +32,7 @@ import {
   calculateRelativeStrengthPct,
   calculateSignalScore,
 } from "./signal-scoring";
+import { broadcastApprovedSignal } from "./telegram-broadcast";
 import { createAI } from "../ai/instance";
 import { createClient } from "@/lib/supabase/server";
 
@@ -111,6 +112,80 @@ function selectCandidatesByCorrelation(
   ];
 }
 
+function calculateCryptoSignalScore(
+  symbol: string,
+  liquidityTier: LiquidityTier,
+  recommendation: DirectionalRecommendation,
+  context: MarketAnalysisContext,
+  benchmarkCandles: OHLCData[],
+): number {
+  const currentVolume = context.volumeConfirmation.currentVolume;
+  const averageVolume20 = context.volumeConfirmation.averageVolume20;
+  if (
+    currentVolume === null ||
+    averageVolume20 === null ||
+    averageVolume20 <= 0
+  ) {
+    throw new Error(
+      "Volume/SMA20 tidak tersedia untuk menghitung skor sinyal.",
+    );
+  }
+
+  return calculateSignalScore({
+    symbol,
+    direction: recommendation === "Beli" ? "LONG" : "SHORT",
+    relativeStrengthPct: calculateRelativeStrengthPct(
+      context.candles,
+      benchmarkCandles,
+    ),
+    rvol: currentVolume / averageVolume20,
+    riskRewardRatio: context.riskRewardRatio,
+    liquidityTier,
+  });
+}
+
+async function calculateApprovedCryptoSignalScore(
+  request: AIAnalysisRequest,
+  context: MarketAnalysisContext,
+): Promise<number | undefined> {
+  if (
+    request.asset_type !== "crypto" ||
+    context.signalStatus !== "approved" ||
+    (context.systemRecommendation !== "Beli" &&
+      context.systemRecommendation !== "Jual")
+  ) {
+    return undefined;
+  }
+
+  const asset = CRYPTO_ASSETS.find(
+    (candidate) =>
+      candidate.shortSymbol === request.symbol ||
+      candidate.symbol === request.symbol,
+  );
+  if (!asset) {
+    throw new Error(
+      `Metadata skor sinyal tidak ditemukan untuk ${request.symbol}.`,
+    );
+  }
+
+  const benchmarkCandles =
+    asset.shortSymbol === "BTC"
+      ? context.candles
+      : await getBybitLinearFuturesChartDataFresh(
+          "BTC",
+          getStrategyAnalysisSettings(request.strategy).timeframe,
+          context.candleLimit,
+        );
+
+  return calculateCryptoSignalScore(
+    asset.shortSymbol,
+    asset.liquidityTier,
+    context.systemRecommendation === "Beli" ? "Beli" : "Jual",
+    context,
+    benchmarkCandles,
+  );
+}
+
 async function getAuthenticatedClient() {
   const supabase = await createClient();
   const {
@@ -127,6 +202,7 @@ async function analyzePreparedContext(
   context: MarketAnalysisContext,
   userId: string,
   supabase: SupabaseClient,
+  signalScore?: number,
 ): Promise<AIAnalysisResult> {
   try {
     const ai = createAI();
@@ -209,6 +285,45 @@ async function analyzePreparedContext(
       }
 
       revalidatePath("/home/financial-market/ai-history");
+      if (request.asset_type !== "crypto" || signalScore !== undefined) {
+        if (analysisResult.targetPrices.orderType) {
+          try {
+            const lastCandle = context.candles[context.candles.length - 1];
+            const broadcastResult = await broadcastApprovedSignal({
+              symbol: request.symbol,
+              method: request.strategy,
+              direction:
+                analysisResult.recommendation === "Beli" ? "LONG" : "SHORT",
+              orderType: analysisResult.targetPrices.orderType,
+              entryPrice: analysisResult.targetPrices.entryPrice,
+              stopLoss: analysisResult.targetPrices.stopLoss,
+              takeProfit: analysisResult.targetPrices.takeProfit,
+              riskRewardRatio: context.riskRewardRatio,
+              timestamp: lastCandle.time,
+              signalScore: signalScore ?? null,
+              currency,
+            });
+            if (broadcastResult.failed > 0) {
+              console.error(
+                `Telegram broadcast for ${request.symbol} had ${broadcastResult.failed} failed recipient(s).`,
+              );
+            }
+          } catch (error) {
+            console.error(
+              `Telegram broadcast failed for approved signal ${request.symbol}:`,
+              error,
+            );
+          }
+        } else {
+          console.error(
+            `Telegram broadcast skipped for ${request.symbol}: approved setup has no order type.`,
+          );
+        }
+      } else {
+        console.error(
+          `Telegram broadcast skipped for ${request.symbol}: signal score is unavailable.`,
+        );
+      }
     }
 
     return { success: true, data: analysisResult };
@@ -232,7 +347,23 @@ export async function analyzeMarketWithAI(
     console.error("AI Market Data Error:", error);
     return { success: false, reason: "market_data_unavailable" };
   }
-  return analyzePreparedContext(request, currency, context, userId, supabase);
+  let signalScore: number | undefined;
+  try {
+    signalScore = await calculateApprovedCryptoSignalScore(request, context);
+  } catch (error) {
+    console.error(
+      `Approved signal score unavailable for ${request.symbol}:`,
+      error,
+    );
+  }
+  return analyzePreparedContext(
+    request,
+    currency,
+    context,
+    userId,
+    supabase,
+    signalScore,
+  );
 }
 
 export async function scanMarketUniverseWithAI(
@@ -311,33 +442,14 @@ export async function scanMarketUniverseWithAI(
       ) {
         let signalScore: number | undefined;
         if (asset.assetType === "crypto") {
-          const currentVolume = context.volumeConfirmation.currentVolume;
-          const averageVolume20 = context.volumeConfirmation.averageVolume20;
-          if (
-            currentVolume === null ||
-            averageVolume20 === null ||
-            averageVolume20 <= 0
-          ) {
-            unavailableAssets++;
-            console.error(
-              `Cannot score ${asset.symbol}: volume/SMA20 is unavailable.`,
-            );
-            continue;
-          }
-
           try {
-            signalScore = calculateSignalScore({
-              symbol: asset.symbol,
-              direction:
-                tradeSetup.recommendation === "Beli" ? "LONG" : "SHORT",
-              relativeStrengthPct: calculateRelativeStrengthPct(
-                context.candles,
-                benchmarkCandles,
-              ),
-              rvol: currentVolume / averageVolume20,
-              riskRewardRatio: context.riskRewardRatio,
-              liquidityTier: asset.liquidityTier,
-            });
+            signalScore = calculateCryptoSignalScore(
+              asset.symbol,
+              asset.liquidityTier,
+              tradeSetup.recommendation,
+              context,
+              benchmarkCandles,
+            );
           } catch (error) {
             unavailableAssets++;
             console.error(
@@ -392,6 +504,7 @@ export async function scanMarketUniverseWithAI(
         candidate.context,
         userId,
         supabase,
+        candidate.signalScore,
       );
 
       if (!analysis.success) return analysis;
