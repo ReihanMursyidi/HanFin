@@ -2,93 +2,89 @@
 
 import { unstable_cache } from "next/cache";
 import { MarketAsset, OHLCData } from "./types";
-import {
-  BINANCE_ENDPOINTS,
-  BYBIT_API_BASE_URL,
-  CRYPTO_ASSETS,
-} from "@/constants/market-constant";
+import { BYBIT_API_BASE_URL, CRYPTO_ASSETS } from "@/constants/market-constant";
 import {
   getExchangeRateUSDIDR as loadExchangeRateUSDIDR,
   loadFreshExchangeRateUSDIDR,
   getStockMarketData as loadStockMarketData,
 } from "./stock-market-data";
 
-async function fetchBinancePublic<T>(
+export type BybitInterval =
+  "5m" | "15m" | "30m" | "1h" | "4h" | "1d" | "1w" | "1M";
+
+type BybitApiResponse<T> = {
+  retCode: number;
+  retMsg: string;
+  result?: T;
+};
+
+async function fetchBybitPublic<T>(
   path: string,
-  endpoints: readonly string[] = BINANCE_ENDPOINTS,
   cacheMode: "cached" | "no-store" = "cached",
-): Promise<T> {
-  const failures: string[] = [];
-
-  for (const baseUrl of endpoints) {
-    try {
-      const response = await fetch(`${baseUrl}${path}`, {
-        ...(cacheMode === "no-store"
-          ? { cache: "no-store" as const }
-          : { next: { revalidate: 60 } }),
-      });
-      if (response.ok) {
-        return (await response.json()) as T;
-      }
-
-      const responseBody = (await response.text()).slice(0, 200);
-      failures.push(
-        `${baseUrl}: HTTP ${response.status}${responseBody ? ` (${responseBody})` : ""}`,
-      );
-    } catch (error) {
-      failures.push(
-        `${baseUrl}: ${error instanceof Error ? error.message : "network error"}`,
-      );
-    }
+): Promise<BybitApiResponse<T>> {
+  const response = await fetch(`${BYBIT_API_BASE_URL}${path}`, {
+    ...(cacheMode === "no-store"
+      ? { cache: "no-store" as const }
+      : { next: { revalidate: 60 } }),
+  });
+  if (!response.ok) {
+    const responseBody = (await response.text()).slice(0, 200);
+    throw new Error(
+      `Bybit returned HTTP ${response.status}${responseBody ? ` (${responseBody})` : ""}`,
+    );
   }
 
-  throw new Error(
-    `Request Binance gagal pada semua endpoint. ${failures.join(" | ")}`,
-  );
+  const payload = (await response.json()) as BybitApiResponse<T>;
+  if (payload.retCode !== 0) {
+    throw new Error(
+      `Bybit error ${payload.retCode}: ${payload.retMsg || "unknown error"}`,
+    );
+  }
+  if (payload.result === undefined) {
+    throw new Error("Bybit mengembalikan respons tanpa data result.");
+  }
+  return payload;
 }
 
-// CRYPTO MARKET (BINANCE PUBLIC REST API)
-type BinanceTickerRaw = {
+type BybitTickerRaw = {
   symbol: string;
   lastPrice: string;
-  priceChangePercent: string;
-  highPrice: string;
-  lowPrice: string;
-  bidPrice: string;
-  askPrice: string;
-  volume: string;
-  quoteVolume: string;
+  price24hPcnt: string;
+  highPrice24h: string;
+  lowPrice24h: string;
+  turnover24h: string;
 };
 
 export const getCryptoMarketData = unstable_cache(
   async (): Promise<MarketAsset[]> => {
     try {
-      const symbols = CRYPTO_ASSETS.map((c) => c.symbol);
-      const symbolsParam = encodeURIComponent(JSON.stringify(symbols));
-
-      const tickers = await fetchBinancePublic<BinanceTickerRaw[]>(
-        `/api/v3/ticker/24hr?symbols=${symbolsParam}`,
+      const payload = await fetchBybitPublic<{ list?: BybitTickerRaw[] }>(
+        "/v5/market/tickers?category=linear",
+      );
+      const tickers = payload.result?.list;
+      if (!tickers) {
+        throw new Error("Bybit tidak mengembalikan daftar ticker Linear.");
+      }
+      const cryptoMetaBySymbol = new Map(
+        CRYPTO_ASSETS.map((asset) => [asset.symbol, asset]),
       );
 
-      return tickers.map((ticker): MarketAsset => {
-        const cryptoMeta = CRYPTO_ASSETS.find(
-          (c) => c.symbol === ticker.symbol,
-        );
-
-        return {
-          symbol:
-            cryptoMeta?.shortSymbol ||
-            ticker.symbol.replace("USDT", "") ||
-            "UNKNOWN",
-          name: cryptoMeta?.name || "Crypto Asset",
-          asset_type: "crypto",
-          price: Number(ticker.lastPrice),
-          change24h: Number(ticker.priceChangePercent),
-          high24h: Number(ticker.highPrice),
-          low24h: Number(ticker.lowPrice),
-          volume24h: Number(ticker.quoteVolume),
-          currency: "USD",
-        };
+      return tickers.flatMap((ticker): MarketAsset[] => {
+        const cryptoMeta = cryptoMetaBySymbol.get(ticker.symbol);
+        if (!cryptoMeta) return [];
+        return [
+          {
+            symbol: cryptoMeta.shortSymbol || ticker.symbol.replace("USDT", ""),
+            name: cryptoMeta.name,
+            asset_type: "crypto",
+            price: Number(ticker.lastPrice),
+            change24h: Number(ticker.price24hPcnt) * 100,
+            high24h: Number(ticker.highPrice24h),
+            low24h: Number(ticker.lowPrice24h),
+            volume24h: Number(ticker.turnover24h),
+            currency: "USD",
+          },
+        ];
       });
     } catch (error) {
       console.error("Crypto Market Error:", error);
@@ -99,18 +95,6 @@ export const getCryptoMarketData = unstable_cache(
   { revalidate: 60 },
 );
 
-type BinanceKline = [number, string, string, string, string, string];
-
-type BybitInterval = "5m" | "15m" | "30m" | "1h" | "4h" | "1d" | "1w";
-
-type BybitKlineResponse = {
-  retCode: number;
-  retMsg: string;
-  result?: {
-    list?: string[][];
-  };
-};
-
 const BYBIT_INTERVALS: Record<BybitInterval, string> = {
   "5m": "5",
   "15m": "15",
@@ -119,113 +103,8 @@ const BYBIT_INTERVALS: Record<BybitInterval, string> = {
   "4h": "240",
   "1d": "D",
   "1w": "W",
+  "1M": "M",
 };
-
-async function loadCryptoSpotChartData(
-  symbol: string,
-  interval: string,
-  limit: number,
-  startTime: number | undefined,
-  cacheMode: "cached" | "no-store" = "cached",
-): Promise<OHLCData[]> {
-  try {
-    const binanceSymbol = `${symbol}USDT`;
-    let klines: BinanceKline[];
-
-    if (startTime === undefined) {
-      const path = `/api/v3/klines?symbol=${binanceSymbol}&interval=${interval}&limit=${limit}`;
-      klines = await fetchBinancePublic<BinanceKline[]>(
-        path,
-        BINANCE_ENDPOINTS,
-        cacheMode,
-      );
-    } else {
-      const endTime = Date.now();
-      let nextStartTime = startTime;
-      klines = [];
-
-      while (nextStartTime <= endTime) {
-        const path =
-          `/api/v3/klines?symbol=${binanceSymbol}&interval=${interval}` +
-          `&startTime=${nextStartTime}&endTime=${endTime}&limit=1000`;
-        const batch = await fetchBinancePublic<BinanceKline[]>(
-          path,
-          BINANCE_ENDPOINTS,
-          cacheMode,
-        );
-
-        if (batch.length === 0) break;
-
-        klines.push(...batch);
-        const lastOpenTime = Number(batch[batch.length - 1][0]);
-        const followingStartTime = lastOpenTime + 1;
-        if (followingStartTime <= nextStartTime) {
-          throw new Error(
-            "Binance mengembalikan rentang candle yang tidak valid",
-          );
-        }
-        nextStartTime = followingStartTime;
-
-        if (batch.length < 1000) break;
-      }
-    }
-
-    const seenTimes = new Set<string>();
-    const result: OHLCData[] = [];
-    const isIntraday = ["5m", "15m", "30m", "1h", "4h"].includes(interval);
-
-    for (const kline of klines) {
-      const dateObj = new Date(Number(kline[0]));
-      const timeStr = isIntraday
-        ? dateObj.toISOString().replace("T", " ").substring(0, 16)
-        : dateObj.toISOString().split("T")[0];
-
-      if (!seenTimes.has(timeStr)) {
-        seenTimes.add(timeStr);
-        result.push({
-          time: timeStr,
-          open: Number(kline[1]),
-          high: Number(kline[2]),
-          low: Number(kline[3]),
-          close: Number(kline[4]),
-          volume: Number(kline[5]),
-        });
-      }
-    }
-
-    return result;
-  } catch (error) {
-    console.error("Binance Spot Chart Error:", error);
-    return [];
-  }
-}
-
-export const getCryptoChartData = unstable_cache(
-  async (
-    symbol: string,
-    interval: string = "1d",
-    limit: number = 100,
-    startTime?: number,
-  ): Promise<OHLCData[]> =>
-    loadCryptoSpotChartData(symbol, interval, limit, startTime),
-  ["crypto-chart-klines"],
-  { revalidate: 60 },
-);
-
-export async function getCryptoChartDataFresh(
-  symbol: string,
-  interval: string = "1d",
-  limit: number = 100,
-  startTime?: number,
-): Promise<OHLCData[]> {
-  return loadCryptoSpotChartData(
-    symbol,
-    interval,
-    limit,
-    startTime,
-    "no-store",
-  );
-}
 
 async function loadBybitLinearFuturesChartData(
   symbol: string,
@@ -255,25 +134,10 @@ async function loadBybitLinearFuturesChartData(
       params.set("start", String(requestedStartTime));
     }
 
-    const response = await fetch(
-      `${BYBIT_API_BASE_URL}/v5/market/kline?${params.toString()}`,
-      cacheMode === "no-store"
-        ? { cache: "no-store" }
-        : { next: { revalidate: 60 } },
+    const payload = await fetchBybitPublic<{ list?: string[][] }>(
+      `/v5/market/kline?${params.toString()}`,
+      cacheMode,
     );
-    if (!response.ok) {
-      const responseBody = (await response.text()).slice(0, 200);
-      throw new Error(
-        `Bybit returned HTTP ${response.status}${responseBody ? ` (${responseBody})` : ""}`,
-      );
-    }
-
-    const payload = (await response.json()) as BybitKlineResponse;
-    if (payload.retCode !== 0) {
-      throw new Error(
-        `Bybit error ${payload.retCode}: ${payload.retMsg || "unknown error"}`,
-      );
-    }
 
     const batch = payload.result?.list ?? [];
     if (batch.length === 0) break;
@@ -323,6 +187,39 @@ async function loadBybitLinearFuturesChartData(
     .sort(([timeA], [timeB]) => timeA - timeB)
     .map(([, candle]) => candle);
   return candleLimit === undefined ? candles : candles.slice(-candleLimit);
+}
+
+export const getCryptoChartData = unstable_cache(
+  async (
+    symbol: string,
+    interval: BybitInterval = "1d",
+    limit: number = 100,
+    startTime?: number,
+  ): Promise<OHLCData[]> =>
+    loadBybitLinearFuturesChartData(
+      symbol,
+      interval,
+      startTime,
+      "cached",
+      startTime === undefined ? limit : undefined,
+    ),
+  ["crypto-market-chart-bybit-linear"],
+  { revalidate: 60 },
+);
+
+export async function getCryptoChartDataFresh(
+  symbol: string,
+  interval: BybitInterval = "1d",
+  limit: number = 100,
+  startTime?: number,
+): Promise<OHLCData[]> {
+  return loadBybitLinearFuturesChartData(
+    symbol,
+    interval,
+    startTime,
+    "no-store",
+    startTime === undefined ? limit : undefined,
+  );
 }
 
 export const getBybitLinearFuturesChartData = unstable_cache(

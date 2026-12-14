@@ -6,24 +6,32 @@ import {
   aiAnalysisResponseSchema,
   CRYPTO_ASSETS,
   STOCK_ASSETS,
+  type CorrelationGroup,
+  type LiquidityTier,
 } from "@/constants/market-constant";
 import {
   AIAnalysisRequest,
   AIAnalysisResult,
   AIAnalysisScanResult,
-  AssetType,
   Currency,
+  OHLCData,
 } from "./types";
 import {
   getAIAnalysisFailureReason,
   prepareAnalysisContext,
   type MarketAnalysisContext,
 } from "./ai-analysis-context";
+import { getBybitLinearFuturesChartDataFresh } from "./market-data";
+import { getStrategyAnalysisSettings } from "./technical-analysis";
 import {
   buildAnalysisPrompt,
   buildAnalysisResult,
   prepareAnalysisTradeSetup,
 } from "./ai-analysis-result";
+import {
+  calculateRelativeStrengthPct,
+  calculateSignalScore,
+} from "./signal-scoring";
 import { createAI } from "../ai/instance";
 import { createClient } from "@/lib/supabase/server";
 
@@ -38,6 +46,70 @@ const analysisOptionsSchema = aiAnalysisRequestSchema.pick({
 });
 
 const ASSET_SCAN_CONCURRENCY = 4;
+
+type DirectionalRecommendation = "Beli" | "Jual";
+
+type ScanCandidate = {
+  request: AIAnalysisRequest;
+  context: MarketAnalysisContext;
+  stopLossPercent: number;
+  recommendation: DirectionalRecommendation;
+  correlationGroup?: CorrelationGroup;
+  signalScore?: number;
+};
+
+type ScanAsset =
+  | { symbol: string; assetType: "stocks" }
+  | {
+      symbol: string;
+      assetType: "crypto";
+      correlationGroup: CorrelationGroup;
+      liquidityTier: LiquidityTier;
+    };
+
+function selectCandidatesByCorrelation(
+  candidates: ScanCandidate[],
+): ScanCandidate[] {
+  const selectedUngrouped: ScanCandidate[] = [];
+  const bestByGroup = new Map<
+    CorrelationGroup,
+    Map<DirectionalRecommendation, ScanCandidate>
+  >();
+
+  for (const candidate of candidates) {
+    if (!candidate.correlationGroup) {
+      selectedUngrouped.push(candidate);
+      continue;
+    }
+
+    const bestByDirection =
+      bestByGroup.get(candidate.correlationGroup) ??
+      new Map<DirectionalRecommendation, ScanCandidate>();
+    const currentBest = bestByDirection.get(candidate.recommendation);
+    const candidateScore = candidate.signalScore ?? Number.NEGATIVE_INFINITY;
+    const currentBestScore =
+      currentBest?.signalScore ?? Number.NEGATIVE_INFINITY;
+    if (
+      !currentBest ||
+      candidateScore > currentBestScore ||
+      (candidateScore === currentBestScore &&
+        (candidate.stopLossPercent < currentBest.stopLossPercent ||
+          (candidate.stopLossPercent === currentBest.stopLossPercent &&
+            candidate.request.symbol.localeCompare(currentBest.request.symbol) <
+              0)))
+    ) {
+      bestByDirection.set(candidate.recommendation, candidate);
+    }
+    bestByGroup.set(candidate.correlationGroup, bestByDirection);
+  }
+
+  return [
+    ...selectedUngrouped,
+    ...[...bestByGroup.values()].flatMap((byDirection) => [
+      ...byDirection.values(),
+    ]),
+  ];
+}
 
 async function getAuthenticatedClient() {
   const supabase = await createClient();
@@ -169,21 +241,40 @@ export async function scanMarketUniverseWithAI(
 ): Promise<AIAnalysisScanResult> {
   const options = analysisOptionsSchema.parse(rawOptions);
   const { supabase, userId } = await getAuthenticatedClient();
-  const assets: Array<{ symbol: string; assetType: AssetType }> =
+  const assets: ScanAsset[] =
     options.asset_type === "stocks"
       ? STOCK_ASSETS.map((asset) => ({
           symbol: asset.shortSymbol,
-          assetType: "stocks" as const,
+          assetType: "stocks",
         }))
       : CRYPTO_ASSETS.map((asset) => ({
           symbol: asset.shortSymbol,
-          assetType: "crypto" as const,
+          assetType: "crypto",
+          correlationGroup: asset.correlationGroup,
+          liquidityTier: asset.liquidityTier,
         }));
-  const candidates: Array<{
-    request: AIAnalysisRequest;
-    context: MarketAnalysisContext;
-    stopLossPercent: number;
-  }> = [];
+  let benchmarkCandles: OHLCData[] = [];
+  if (options.asset_type === "crypto") {
+    const { timeframe, candleLimit } = getStrategyAnalysisSettings(
+      options.strategy,
+    );
+    try {
+      benchmarkCandles = await getBybitLinearFuturesChartDataFresh(
+        "BTC",
+        timeframe,
+        candleLimit,
+      );
+      if (benchmarkCandles.length < candleLimit) {
+        throw new Error(
+          `Data benchmark BTC ${timeframe} tidak cukup untuk menghitung relative strength.`,
+        );
+      }
+    } catch (error) {
+      console.error("BTC benchmark fetch failed during market scan:", error);
+      return { success: false, reason: "market_data_unavailable" };
+    }
+  }
+  const candidates: ScanCandidate[] = [];
   let unavailableAssets = 0;
   let nextAssetIndex = 0;
 
@@ -218,10 +309,53 @@ export async function scanMarketUniverseWithAI(
         Number.isFinite(tradeSetup.targetPrices.stopLossPercent) &&
         tradeSetup.targetPrices.stopLossPercent > 0
       ) {
+        let signalScore: number | undefined;
+        if (asset.assetType === "crypto") {
+          const currentVolume = context.volumeConfirmation.currentVolume;
+          const averageVolume20 = context.volumeConfirmation.averageVolume20;
+          if (
+            currentVolume === null ||
+            averageVolume20 === null ||
+            averageVolume20 <= 0
+          ) {
+            unavailableAssets++;
+            console.error(
+              `Cannot score ${asset.symbol}: volume/SMA20 is unavailable.`,
+            );
+            continue;
+          }
+
+          try {
+            signalScore = calculateSignalScore({
+              symbol: asset.symbol,
+              direction:
+                tradeSetup.recommendation === "Beli" ? "LONG" : "SHORT",
+              relativeStrengthPct: calculateRelativeStrengthPct(
+                context.candles,
+                benchmarkCandles,
+              ),
+              rvol: currentVolume / averageVolume20,
+              riskRewardRatio: context.riskRewardRatio,
+              liquidityTier: asset.liquidityTier,
+            });
+          } catch (error) {
+            unavailableAssets++;
+            console.error(
+              `Cannot score ${asset.symbol} against BTC benchmark:`,
+              error,
+            );
+            continue;
+          }
+        }
+
         candidates.push({
           request,
           context,
           stopLossPercent: tradeSetup.targetPrices.stopLossPercent,
+          recommendation: tradeSetup.recommendation,
+          correlationGroup:
+            asset.assetType === "crypto" ? asset.correlationGroup : undefined,
+          signalScore,
         });
       }
     }
@@ -243,12 +377,13 @@ export async function scanMarketUniverseWithAI(
     };
   }
 
-  candidates.sort(
+  const candidatesByCorrelation = selectCandidatesByCorrelation(candidates);
+  candidatesByCorrelation.sort(
     (a, b) =>
       a.stopLossPercent - b.stopLossPercent ||
       a.request.symbol.localeCompare(b.request.symbol),
   );
-  const topCandidates = candidates.slice(0, 3);
+  const topCandidates = candidatesByCorrelation.slice(0, 3);
   const analyses = await Promise.all(
     topCandidates.map(async (candidate) => {
       const analysis = await analyzePreparedContext(

@@ -7,7 +7,6 @@ import {
   OHLCData,
 } from "./types";
 import {
-  getCryptoChartDataFresh,
   getBybitLinearFuturesChartDataFresh,
   getFreshExchangeRateUSDIDR,
 } from "./market-data";
@@ -123,38 +122,18 @@ export async function prepareAnalysisContext(
       .toISOString()
       .slice(0, 10);
   };
-  let marketDataSource =
+  const marketDataSource =
     request.asset_type === "crypto"
       ? "Bybit Linear Futures (USDT)"
       : "Yahoo Finance";
   let candles: OHLCData[];
 
   if (request.asset_type === "crypto") {
-    let futuresCandles: OHLCData[] | null = null;
-    try {
-      futuresCandles = await getBybitLinearFuturesChartDataFresh(
-        request.symbol,
-        timeframe,
-        candleLimit,
-      );
-    } catch (error) {
-      console.error(
-        `Bybit Futures candle fetch failed for ${request.symbol}; trying Binance Spot fallback:`,
-        error,
-      );
-    }
-
-    if (!futuresCandles || futuresCandles.length < candleLimit) {
-      candles = await getCryptoChartDataFresh(
-        request.symbol,
-        timeframe,
-        candleLimit,
-      );
-      marketDataSource =
-        "Binance Spot (USDT; fallback karena data atau akses Bybit Linear Futures tidak tersedia)";
-    } else {
-      candles = futuresCandles;
-    }
+    candles = await getBybitLinearFuturesChartDataFresh(
+      request.symbol,
+      timeframe,
+      candleLimit,
+    );
   } else {
     candles = await getStockChartData(
       request.symbol,

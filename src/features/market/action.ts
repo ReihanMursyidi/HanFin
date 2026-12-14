@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import {
+  type BybitInterval,
   getCryptoChartData,
   getCryptoMarketData,
   getExchangeRateUSDIDR,
@@ -26,7 +27,7 @@ export async function getMarketChartData(
   timeframe: "1D" | "1W" | "1M" = "1D",
 ): Promise<OHLCData[]> {
   if (assetType === "crypto") {
-    const intervalMap: Record<string, string> = {
+    const intervalMap: Record<typeof timeframe, BybitInterval> = {
       "1D": "1d",
       "1W": "1w",
       "1M": "1M",
