@@ -22,17 +22,24 @@ export function truncateText(text: string, maxLength: number): string {
 export function formatCurrency(
   amount: number,
   currency: Currency = "IDR",
+  maximumFractionDigits?: number,
 ): string {
+  const defaultMaximumFractionDigits =
+    currency === "IDR" ? 0 : amount < 1 ? 4 : 2;
   return new Intl.NumberFormat(currency === "IDR" ? "id-ID" : "en-US", {
     style: "currency",
     currency,
-    maximumFractionDigits: currency === "IDR" ? 0 : amount < 1 ? 4 : 2,
+    maximumFractionDigits:
+      maximumFractionDigits === undefined
+        ? defaultMaximumFractionDigits
+        : Math.min(defaultMaximumFractionDigits, maximumFractionDigits),
   }).format(amount);
 }
 
 export function formatMarketPrice(
   amount: number,
   currency: Currency = "IDR",
+  maximumFractionDigits = 4,
 ): string {
   if (currency === "IDR") return formatCurrency(amount, currency);
 
@@ -40,16 +47,17 @@ export function formatMarketPrice(
     style: "currency",
     currency,
     minimumFractionDigits: 0,
-    maximumFractionDigits: 4,
+    maximumFractionDigits: Math.min(4, maximumFractionDigits),
   }).format(amount);
 }
 
 export function formatCurrencyWithTrailingSymbol(
   amount: number,
   currency: Currency = "IDR",
+  maximumFractionDigits?: number,
 ): string {
   const symbol = currency === "IDR" ? "Rp" : "$";
-  return `${formatCurrency(amount, currency).replace(symbol, "").trim()} (${symbol})`;
+  return `${formatCurrency(amount, currency, maximumFractionDigits).replace(symbol, "").trim()} (${symbol})`;
 }
 
 // Format angka menjadi mata uang Rupiah (IDR)

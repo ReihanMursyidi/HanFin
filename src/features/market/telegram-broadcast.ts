@@ -208,7 +208,7 @@ function escapeHtml(value: string): string {
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("id-ID", {
-    maximumFractionDigits: 8,
+    maximumFractionDigits: 3,
   }).format(value);
 }
 

@@ -358,7 +358,7 @@ export async function prepareAnalysisContext(
     signalStatus,
     systemRecommendation,
     convertedLastClose,
-    formattedLastClose: formatMarketPrice(convertedLastClose, currency),
+    formattedLastClose: formatMarketPrice(convertedLastClose, currency, 3),
     convertedAtrValue,
     convertedFastValue,
     convertedSlowValue,

@@ -40,6 +40,10 @@ export function buildAnalysisPrompt(
     request.momentum_indicator === "RSI"
       ? `RSI(${techData.rsi.period}) pada timeframe ${timeframe}: ${techData.rsi.value?.toFixed(2) ?? "tidak tersedia"}. Filter RSI: ${rsiBlockReason ?? "tidak menahan sinyal berdasarkan batas ekstrem."}`
       : `${request.momentum_indicator} dianalisis pada timeframe tunggal ${timeframe}.`;
+  const formatAnalysisPrice = (value: number) =>
+    formatMarketPrice(value, currency, 3);
+  const formatAnalysisCurrency = (value: number) =>
+    formatCurrencyWithTrailingSymbol(value, currency, 3);
 
   return `
     Kamu adalah Analis Pasar Keuangan Profesional (Financial Market Predictor Agent).
@@ -52,6 +56,7 @@ export function buildAnalysisPrompt(
     GAYA PENJELASAN:
     - Gunakan gaya penyampaian yang kasual dan tidak bertele-tele.
     - Jelaskan argumenmu dengan data angka yang tersedia.
+    - Tampilkan angka dengan maksimal 3 angka di belakang koma.
     - Jelaskan arti sinyal berdasarkan data yang diberikan, bukan definisi umum yang panjang.
     - Jangan mengarang berita, alasan, angka, atau kondisi pasar yang tidak ada di data.
     - Hindari menyampaikan hasil sebagai kepastian; harga dapat bergerak berbeda dari perkiraan.
@@ -59,7 +64,7 @@ export function buildAnalysisPrompt(
 
     KONDISI SINYAL TEKNIKAL:
     - Semua indikator dan validasi menggunakan satu timeframe: ${timeframe}.
-    - Arah tren dengan ${trendMethod}: ${techData.trend.signal}. Fast MA ${convertedFastValue === null ? "-" : formatMarketPrice(convertedFastValue, currency)}; Entry MA ${convertedSlowValue === null ? "-" : formatMarketPrice(convertedSlowValue, currency)}.
+    - Arah tren dengan ${trendMethod}: ${techData.trend.signal}. Fast MA ${convertedFastValue === null ? "-" : formatAnalysisPrice(convertedFastValue)}; Entry MA ${convertedSlowValue === null ? "-" : formatAnalysisPrice(convertedSlowValue)}.
     - Ringkasan teknikal: ${techData.consensusSignal}; konfluensi keseluruhan: ${techData.bullishCount} bullish dan ${techData.bearishCount} bearish.
     - Syarat wajib 2-dari-2: LONG ${signalVotes.buy}/2, SHORT ${signalVotes.sell}/2. Trend harus searah dan validasi momentum harus mengonfirmasi arah yang sama; jika salah satunya berlawanan, jangan beri sinyal.
     - Penentu order Volume MA20: volume candle terakhir ${volumeConfirmation.currentVolume?.toFixed(2) ?? "tidak tersedia"}; Volume MA20 ${volumeConfirmation.averageVolume20?.toFixed(2) ?? "tidak tersedia"}. Konfirmasi ${volumeConfirmation.isConfirmed ? "lolos" : "belum lolos"}.
@@ -73,16 +78,16 @@ export function buildAnalysisPrompt(
     Jangan gunakan VAL/VAH atau jarak harga terhadap Value Area untuk membatalkan entry. Untuk order LIMIT, gunakan Entry MA periode ${techData.trend.slowPeriod} sesuai pilihan ${request.trend_indicator}, tanpa mensyaratkan Entry MA berada di dalam Value Area.
 
     DETAIL INDIKATOR (DALAM ${currency}):
-    - Harga terakhir (${timeframe}): ${formattedLastClose} (angka: ${convertedLastClose})
-    - ATR (14) ${timeframe}: ${convertedAtrValue === null ? "Tidak tersedia; setup transaksi harus dibatalkan" : formatCurrencyWithTrailingSymbol(convertedAtrValue, currency)}
+    - Harga terakhir (${timeframe}): ${formattedLastClose} (angka: ${formatAnalysisPrice(convertedLastClose)})
+    - ATR (14) ${timeframe}: ${convertedAtrValue === null ? "Tidak tersedia; setup transaksi harus dibatalkan" : formatAnalysisCurrency(convertedAtrValue)}
     - Bantalan Stop Loss dan jarak entry maksimum: ${atrMultiplier} × ATR; Rasio R:R 1:${riskRewardRatio}
     - Volume MA20: volume terakhir ${volumeConfirmation.currentVolume?.toFixed(2) ?? "tidak tersedia"} vs SMA volume 20 candle ${volumeConfirmation.averageVolume20?.toFixed(2) ?? "tidak tersedia"}; order ${volumeConfirmation.isConfirmed ? "MARKET" : "LIMIT"}.
-    - Tren ${timeframe} (${trendMethod}): ${techData.trend.signal}, Fast MA ${convertedFastValue === null ? "-" : formatMarketPrice(convertedFastValue, currency)}, Entry MA ${convertedSlowValue === null ? "-" : formatMarketPrice(convertedSlowValue, currency)}.
-    - Momentum ${timeframe}: ${request.momentum_indicator === "RSI" ? `RSI ${techData.rsi.value?.toFixed(2) ?? "tidak tersedia"}` : request.momentum_indicator === "MACD" ? `Histogram MACD ${techData.momentum.macdHistogram?.toFixed(4) ?? "tidak tersedia"}` : `Stochastic %K ${techData.momentum.stochK?.toFixed(2) ?? "tidak tersedia"}`}.
-    - Volume (${techData.volume.name}): Sinyal ${techData.volume.signal}${context.convertedVwapValue === null ? "" : `, VWAP ${formatMarketPrice(context.convertedVwapValue, currency)}`}
-    - Volume Profile ${timeframe} (POC / VAH / VAL): POC ${formatMarketPrice(convertedVolumeProfile.poc, currency)}, VAH ${formatMarketPrice(convertedVolumeProfile.vah, currency)}, VAL ${formatMarketPrice(convertedVolumeProfile.val, currency)}
-    - Support ${timeframe}: [${convertedSupport.map((value) => formatMarketPrice(value, currency)).join(", ")}]
-    - Resistance ${timeframe}: [${convertedResistance.map((value) => formatMarketPrice(value, currency)).join(", ")}]
+    - Tren ${timeframe} (${trendMethod}): ${techData.trend.signal}, Fast MA ${convertedFastValue === null ? "-" : formatAnalysisPrice(convertedFastValue)}, Entry MA ${convertedSlowValue === null ? "-" : formatAnalysisPrice(convertedSlowValue)}.
+    - Momentum ${timeframe}: ${request.momentum_indicator === "RSI" ? `RSI ${techData.rsi.value?.toFixed(2) ?? "tidak tersedia"}` : request.momentum_indicator === "MACD" ? `Histogram MACD ${techData.momentum.macdHistogram?.toFixed(3) ?? "tidak tersedia"}` : `Stochastic %K ${techData.momentum.stochK?.toFixed(2) ?? "tidak tersedia"}`}.
+    - Volume (${techData.volume.name}): Sinyal ${techData.volume.signal}${context.convertedVwapValue === null ? "" : `, VWAP ${formatAnalysisPrice(context.convertedVwapValue)}`}
+    - Volume Profile ${timeframe} (POC / VAH / VAL): POC ${formatAnalysisPrice(convertedVolumeProfile.poc)}, VAH ${formatAnalysisPrice(convertedVolumeProfile.vah)}, VAL ${formatAnalysisPrice(convertedVolumeProfile.val)}
+    - Support ${timeframe}: [${convertedSupport.map(formatAnalysisPrice).join(", ")}]
+    - Resistance ${timeframe}: [${convertedResistance.map(formatAnalysisPrice).join(", ")}]
 
     Jika status approved, sistem menghitung level transaksi. Jika status bukan approved, jangan berikan target transaksi.
     Saat menjelaskan istilah: timeframe adalah rentang waktu satu candle; support adalah area harga yang berpotensi menahan penurunan; resistance adalah area yang berpotensi menahan kenaikan; ATR menggambarkan besar-kecilnya gerakan harga. Gunakan penjelasan ini secara singkat hanya jika istilah tersebut disebut.

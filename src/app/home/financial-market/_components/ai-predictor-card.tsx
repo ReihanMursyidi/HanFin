@@ -74,6 +74,12 @@ const ASSET_TYPE_LABELS: Record<AssetType, string> = {
   crypto: "Kripto",
 };
 
+const DISPLAY_MAX_FRACTION_DIGITS = 3;
+
+function formatPredictorPrice(amount: number, currency: Currency): string {
+  return formatMarketPrice(amount, currency, DISPLAY_MAX_FRACTION_DIGITS);
+}
+
 function getAnalysisFailureMessage(reason: string): string {
   if (reason === "history_save_failed") {
     return "Analisis selesai, tetapi gagal disimpan ke histori. Coba lagi nanti.";
@@ -649,7 +655,7 @@ export function AiPredictorCard({
                       </span>
                     </span>
                     <p className="font-bold text-[11px] sm:text-xs text-foreground truncate">
-                      {formatMarketPrice(
+                      {formatPredictorPrice(
                         analysis.targetPrices.entryPrice,
                         currency,
                       )}
@@ -662,7 +668,7 @@ export function AiPredictorCard({
                       <span>Target</span>
                     </span>
                     <p className="font-bold text-[11px] sm:text-xs text-foreground truncate">
-                      {formatMarketPrice(
+                      {formatPredictorPrice(
                         analysis.targetPrices.takeProfit,
                         currency,
                       )}
@@ -675,7 +681,7 @@ export function AiPredictorCard({
                       <span>Stop Loss</span>
                     </span>
                     <p className="font-bold text-[11px] sm:text-xs text-rose-500 truncate">
-                      {formatMarketPrice(
+                      {formatPredictorPrice(
                         analysis.targetPrices.stopLoss,
                         currency,
                       )}
@@ -731,7 +737,7 @@ export function AiPredictorCard({
                     ):{" "}
                     {analysis.lastClose == null
                       ? "-"
-                      : formatMarketPrice(analysis.lastClose, currency)}
+                      : formatPredictorPrice(analysis.lastClose, currency)}
                   </li>
                   <li>
                     {analyzedParams?.trend} Fast MA (
@@ -742,11 +748,11 @@ export function AiPredictorCard({
                     ):{" "}
                     {analysis.fastValue == null
                       ? "-"
-                      : formatMarketPrice(analysis.fastValue, currency)}{" "}
+                      : formatPredictorPrice(analysis.fastValue, currency)}{" "}
                     /{" "}
                     {analysis.slowValue == null
                       ? "-"
-                      : formatMarketPrice(analysis.slowValue, currency)}
+                      : formatPredictorPrice(analysis.slowValue, currency)}
                   </li>
                   <li>
                     Syarat wajib Trend + Momentum: LONG{" "}
@@ -779,6 +785,7 @@ export function AiPredictorCard({
                       : formatCurrencyWithTrailingSymbol(
                           analysis.atrValue,
                           currency,
+                          DISPLAY_MAX_FRACTION_DIGITS,
                         )}
                   </li>
                   <li>
@@ -789,6 +796,7 @@ export function AiPredictorCard({
                       : formatCurrencyWithTrailingSymbol(
                           analysis.atrValue * analysis.atrMultiplier,
                           currency,
+                          DISPLAY_MAX_FRACTION_DIGITS,
                         )}
                   </li>
                   <li>
@@ -817,7 +825,7 @@ export function AiPredictorCard({
                           STRATEGY_TIMEFRAMES[
                             analyzedParams?.strategy ?? strategy
                           ]}
-                        ): {analysis.macdHistogram.toFixed(4)}
+                        ): {analysis.macdHistogram.toFixed(3)}
                       </li>
                     )}
                   {analyzedParams &&
@@ -840,7 +848,7 @@ export function AiPredictorCard({
                           STRATEGY_TIMEFRAMES[
                             analyzedParams?.strategy ?? strategy
                           ]}
-                        ): {formatMarketPrice(analysis.vwapValue, currency)}
+                        ): {formatPredictorPrice(analysis.vwapValue, currency)}
                       </li>
                     )}
                 </ul>
@@ -869,7 +877,7 @@ export function AiPredictorCard({
                     </span>
                     <span className="font-semibold text-emerald-500">
                       {analysis.keyLevels.support
-                        .map((val) => formatMarketPrice(val, currency))
+                        .map((val) => formatPredictorPrice(val, currency))
                         .join(" | ")}
                     </span>
                   </div>
@@ -884,7 +892,7 @@ export function AiPredictorCard({
                     </span>
                     <span className="font-semibold text-rose-500">
                       {analysis.keyLevels.resistance
-                        .map((val) => formatMarketPrice(val, currency))
+                        .map((val) => formatPredictorPrice(val, currency))
                         .join(" | ")}
                     </span>
                   </div>
@@ -901,13 +909,13 @@ export function AiPredictorCard({
                           VAL
                         </span>
                         <span
-                          title={formatMarketPrice(
+                          title={formatPredictorPrice(
                             analysis.volumeProfile.val,
                             currency,
                           )}
                           className="font-semibold tabular-nums truncate block"
                         >
-                          {formatMarketPrice(
+                          {formatPredictorPrice(
                             analysis.volumeProfile.val,
                             currency,
                           )}
@@ -921,13 +929,13 @@ export function AiPredictorCard({
                           POC
                         </span>
                         <span
-                          title={formatMarketPrice(
+                          title={formatPredictorPrice(
                             analysis.volumeProfile.poc,
                             currency,
                           )}
                           className="font-semibold tabular-nums text-primary truncate block"
                         >
-                          {formatMarketPrice(
+                          {formatPredictorPrice(
                             analysis.volumeProfile.poc,
                             currency,
                           )}
@@ -941,13 +949,13 @@ export function AiPredictorCard({
                           VAH
                         </span>
                         <span
-                          title={formatMarketPrice(
+                          title={formatPredictorPrice(
                             analysis.volumeProfile.vah,
                             currency,
                           )}
                           className="font-semibold tabular-nums truncate block"
                         >
-                          {formatMarketPrice(
+                          {formatPredictorPrice(
                             analysis.volumeProfile.vah,
                             currency,
                           )}
@@ -958,7 +966,9 @@ export function AiPredictorCard({
                 {analysis.volumeProfile && (
                   <p className="text-[10px] text-muted-foreground text-right">
                     Total volume:{" "}
-                    {analysis.volumeProfile.totalVolume.toLocaleString("id-ID")}
+                    {analysis.volumeProfile.totalVolume.toLocaleString("id-ID", {
+                      maximumFractionDigits: DISPLAY_MAX_FRACTION_DIGITS,
+                    })}
                   </p>
                 )}
               </div>
