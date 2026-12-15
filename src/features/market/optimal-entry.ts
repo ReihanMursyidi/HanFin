@@ -3,12 +3,8 @@ import type {
   OHLCData,
   TradingStrategy,
   TrendIndicator,
-  VolumeProfileResult,
 } from "./types";
-import {
-  getStrategyATRMultiplier,
-  getStrategyTrendPeriods,
-} from "./technical-indicators";
+import { getStrategyTrendPeriods } from "./technical-indicators";
 
 export type OptimalEntryMethod =
   "scalping" | "day_trading" | "swing" | "swing_trading" | "macro_swing";
@@ -65,14 +61,12 @@ export type EntryExecutionResult =
       status: "APPROVED";
       orderType: "MARKET" | "LIMIT";
       entryPrice: number;
-      distanceInAtr: number;
       reason: null;
     }
   | {
       status: "REJECTED";
       orderType: null;
       entryPrice: null;
-      distanceInAtr: number | null;
       reason: string;
     };
 
@@ -281,33 +275,18 @@ export function determineEntryExecution(
   method: OptimalEntryMethod,
   direction: OptimalEntryDirection,
   candles: OHLCData[],
-  vpLevels: Pick<VolumeProfileResult, "val" | "vah">,
   trendIndicator: TrendIndicator,
   volumeConfirmed: boolean,
 ): EntryExecutionResult {
-  const reject = (
-    reason: string,
-    distanceInAtr: number | null = null,
-  ): EntryExecutionResult => ({
+  const reject = (reason: string): EntryExecutionResult => ({
     status: "REJECTED",
     orderType: null,
     entryPrice: null,
-    distanceInAtr,
     reason,
   });
 
   if (direction !== "LONG" && direction !== "SHORT") {
     return reject(`Arah posisi tidak didukung: ${direction}.`);
-  }
-  if (
-    !vpLevels ||
-    !Number.isFinite(vpLevels.val) ||
-    !Number.isFinite(vpLevels.vah) ||
-    vpLevels.val <= 0 ||
-    vpLevels.vah <= 0 ||
-    vpLevels.val > vpLevels.vah
-  ) {
-    return reject("Level VAL/VAH tidak valid untuk menentukan entry.");
   }
 
   const { slowPeriod } = getStrategyTrendPeriods(getStrategyFromMethod(method));
@@ -332,48 +311,14 @@ export function determineEntryExecution(
   }
 
   const closes = candles.map(({ close }) => close);
-  const highs = candles.map(({ high }) => high);
-  const lows = candles.map(({ low }) => low);
   const lastCandle = candles[candles.length - 1];
   const currentClose = lastCandle.close;
-  if (currentClose < vpLevels.val || currentClose > vpLevels.vah) {
-    return reject(
-      "Harga terakhir berada di luar area Value Area (VAL–VAH); sinyal entry dibatalkan.",
-    );
-  }
-
-  const atrValues = ATR.calculate({
-    high: highs,
-    low: lows,
-    close: closes,
-    period: 14,
-  });
-  const atr = atrValues[atrValues.length - 1];
-  if (!Number.isFinite(atr) || atr <= 0) {
-    return reject("ATR tidak tersedia untuk data candle ini.");
-  }
-
-  const distance =
-    direction === "LONG"
-      ? currentClose - vpLevels.val
-      : vpLevels.vah - currentClose;
-  const distanceInAtr = distance / atr;
-  const maxEntryDistanceInAtr = getStrategyATRMultiplier(
-    getStrategyFromMethod(method),
-  );
-  if (distanceInAtr > maxEntryDistanceInAtr) {
-    return reject(
-      `Jarak harga dari batas Value Area melebihi ${maxEntryDistanceInAtr} ATR; sinyal entry dibatalkan.`,
-      distanceInAtr,
-    );
-  }
 
   if (volumeConfirmed) {
     return {
       status: "APPROVED",
       orderType: "MARKET",
       entryPrice: currentClose,
-      distanceInAtr,
       reason: null,
     };
   }
@@ -384,28 +329,13 @@ export function determineEntryExecution(
       : SMA.calculate({ period: slowPeriod, values: closes });
   const entryMA = entryMAValues[entryMAValues.length - 1];
   if (!Number.isFinite(entryMA)) {
-    return reject(
-      "Entry MA tidak tersedia untuk data candle ini.",
-      distanceInAtr,
-    );
-  }
-
-  const isEntryMAInRange =
-    direction === "LONG"
-      ? entryMA < currentClose && entryMA > vpLevels.val
-      : entryMA > currentClose && entryMA < vpLevels.vah;
-  if (!isEntryMAInRange) {
-    return reject(
-      "Entry MA tidak berada di antara harga terakhir dan batas Value Area.",
-      distanceInAtr,
-    );
+    return reject("Entry MA tidak tersedia untuk data candle ini.");
   }
 
   return {
     status: "APPROVED",
     orderType: "LIMIT",
     entryPrice: entryMA,
-    distanceInAtr,
     reason: null,
   };
 }

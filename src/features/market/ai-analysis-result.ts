@@ -69,8 +69,8 @@ export function buildAnalysisPrompt(
     - Rekomendasi sistem yang wajib digunakan: **${systemRecommendation}**
     Jangan mengubah status atau rekomendasi sistem.
     Sinyal LONG/SHORT hanya boleh diberikan jika Trend dan Momentum sama-sama mengonfirmasi arah. Volume bukan syarat validitas sinyal: jika volume candle terakhir di atas SMA volume 20 candle, gunakan MARKET; jika tidak atau data volume tidak tersedia, gunakan LIMIT pada Entry MA. RSI di atas 75 wajib menahan LONG dan RSI di bawah 25 wajib menahan SHORT.
-    Stop loss LONG = support terendah - (ATR × ${atrMultiplier}); stop loss SHORT = resistance tertinggi + (ATR × ${atrMultiplier}). Jika ATR tidak tersedia, batalkan setup transaksi.
-    Sinyal entry hanya boleh diberikan jika harga terakhir berada di dalam VAL–VAH dan jarak harga dari VAL (LONG) atau VAH (SHORT) tidak melebihi ${atrMultiplier} ATR. Untuk order LIMIT, gunakan Entry MA periode ${techData.trend.slowPeriod} sesuai pilihan ${request.trend_indicator}; level LIMIT harus berada di antara harga terakhir dan batas Value Area, jika tidak batalkan setup.
+    Support dan Resistance hanya digunakan untuk menghitung Stop Loss: LONG = support terendah - (ATR × ${atrMultiplier}); SHORT = resistance tertinggi + (ATR × ${atrMultiplier}). Jangan gunakan Support atau Resistance sebagai area validasi risiko entry atau alasan untuk membatalkan entry. Jika ATR tidak tersedia, batalkan setup transaksi.
+    Jangan gunakan VAL/VAH atau jarak harga terhadap Value Area untuk membatalkan entry. Untuk order LIMIT, gunakan Entry MA periode ${techData.trend.slowPeriod} sesuai pilihan ${request.trend_indicator}, tanpa mensyaratkan Entry MA berada di dalam Value Area.
 
     DETAIL INDIKATOR (DALAM ${currency}):
     - Harga terakhir (${timeframe}): ${formattedLastClose} (angka: ${convertedLastClose})
@@ -125,7 +125,6 @@ export function prepareAnalysisTradeSetup(
       request.strategy,
       direction,
       context.convertedCandles,
-      context.convertedVolumeProfile,
       request.trend_indicator,
       context.volumeConfirmation.isConfirmed,
     );
